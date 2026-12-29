@@ -267,3 +267,97 @@
   .fxk-recipes{max-height:405px}
   .fxk-status{margin-top:9px;padding-top:7px}
 }
+
+/* V4: genuine 3D physical kitchen. These small paper slips leave the scene
+   visible and usable; no full-screen pictures, modal blur or heavy filters. */
+.fxk-space {
+  position:fixed;inset:0;z-index:45;pointer-events:none;color:#443e2b;
+  font-family:"STKaiti","Kaiti SC","KaiTi","Songti SC","Noto Serif SC",serif;
+  --space-paper:#ebdab7;--space-ink:#51432c;--space-red:#a74c37;--space-line:#9b754d;
+}
+.fxk-space[hidden],.fxk-space [hidden]{display:none!important}
+.fxk-space button,.fxk-space select {font:inherit;color:inherit;cursor:pointer;pointer-events:auto}
+.fxk-space button:focus-visible,.fxk-space select:focus-visible{outline:2px solid #a9573e;outline-offset:3px}
+.fxk-space-head {
+  pointer-events:auto;position:absolute;top:max(13px,env(safe-area-inset-top));left:max(13px,env(safe-area-inset-left));
+  display:flex;align-items:center;gap:9px;padding:9px 11px 8px;
+  color:#443828;
+  background:
+    linear-gradient(110deg,#f2e6ceef,#e2c99ce8),
+    repeating-linear-gradient(3deg,#b7936329 0 1px,transparent 1px 7px);
+  border:1px solid #99734a;border-radius:3px 11px 3px 11px;box-shadow:0 3px 11px #15100b70;
+}
+.fxk-space-head h2{font-size:24px;line-height:1;margin:0;font-weight:600;letter-spacing:.16em}
+.fxk-space-head small{display:block;font-size:10px;letter-spacing:.11em;color:#8b6a47;margin-bottom:4px}
+.fxk-space-seal {
+  display:grid;place-items:center;width:34px;height:34px;background:#9d4937;color:#f2ddbd;
+  border:1px solid #783a2b;border-radius:2px;box-shadow:inset 0 0 0 2px #a94e3a,inset 0 0 0 3px #d3967380;font-size:23px
+}
+.fxk-space-date{font-size:11px;color:#806344;white-space:nowrap;margin:0 2px}
+.fxk-space-exit {padding:6px 8px;min-height:37px;border:1px solid #9c7553;background:#e9d4b2;border-radius:3px;color:#663e2b;font-size:12px;white-space:nowrap}
+.fxk-space-scroll {
+  pointer-events:auto;position:absolute;top:calc(max(13px,env(safe-area-inset-top)) + 68px);left:max(13px,env(safe-area-inset-left));width:min(264px,28vw);
+  padding:11px 12px 10px;
+  border:1px solid #a38058;border-radius:6px 8px 13px 5px;
+  color:#443827;
+  background:
+    radial-gradient(ellipse at 9% 0%,#faf0d6c9,transparent 80%),
+    repeating-linear-gradient(0deg,#b89a6930 0 1px,transparent 1px 5px),
+    #ead9b7e8;
+  box-shadow:0 5px 16px #21150c65;
+}
+.fxk-space-scroll::before,.fxk-space-scroll::after {content:"";position:absolute;left:12px;right:12px;height:3px;background:repeating-linear-gradient(90deg,#9e704f55 0 5px,transparent 5px 9px);pointer-events:none}
+.fxk-space-scroll::before{top:3px}.fxk-space-scroll::after{bottom:2px}
+.fxk-space-tabs {display:flex;gap:6px;align-items:center}
+.fxk-space-tabs button {min-height:31px;border:1px solid #99774e90;border-radius:11px 4px 10px 5px;padding:3px 11px;background:#dfc9a48c;color:#705235;font-size:13px}
+.fxk-space-tabs button[aria-pressed=true] {background:#a24d38;color:#f4e6c8;border-color:#8e4433;box-shadow:inset 0 0 0 1px #d89c7147}
+.fxk-space-recipe {display:flex;gap:8px;align-items:center;margin-top:9px}
+.fxk-space-recipe label {font-size:13px;color:#8e593a}
+.fxk-space-recipe select{flex:1;min-width:0;height:36px;color:#433e2a;background:#f4e8ccee;border:1px solid #b0966b;border-radius:4px;padding:4px 8px;font-size:14px}
+.fxk-space-ingredients,.fxk-space-jars {font-size:12px;line-height:1.5;margin-top:7px;color:#725b3a;letter-spacing:.02em}
+.fxk-space-recipe-desc {font-size:11px;line-height:1.55;color:#806443;margin-top:6px}
+.fxk-space-gauge {display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:7px;margin-top:7px}
+.fxk-space-fire {display:flex;align-items:center;gap:3px;font-size:11px}
+.fxk-space-fire i {display:inline-block;width:16px;height:19px;border-radius:52% 47% 46% 45%;background:radial-gradient(ellipse at 50% 95%,#f8bb5e,#da7a30 49%,#b94c31 78%);transform:scaleY(calc(.58 + var(--fxk-heat,.5)*.42));box-shadow:0 0 3px #d8924880}
+.fxk-space-fire b {font-weight:500;white-space:nowrap}
+.fxk-space-track {height:7px;background:#a48c6470;border-radius:50px;overflow:hidden;border:1px solid #9b7d5060}
+.fxk-space-track i{display:block;height:100%;background:#8a9660;width:0;transition:width .12s linear}
+.fxk-space-gauge.hot .fxk-space-track i{background:#b66d43}
+.fxk-space-percent{font-size:11px;white-space:nowrap}
+.fxk-space-actions {display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.fxk-space-actions button {border:1px solid #ab8456;border-radius:4px 8px 4px 8px;background:#e7cfaa;min-height:31px;padding:3px 7px;font-size:11px;color:#68482f;}
+.fxk-space-actions button:hover,.fxk-space-exit:hover{background:#d6ba90}
+.fxk-space-mode-jar .fxk-space-seal,.fxk-space[data-mode="jar"] .fxk-space-seal{background:#8b633f}
+.fxk-space[data-mode="jar"] .fxk-space-tabs button[aria-pressed=true]{background:#867047;border-color:#6c5736}
+.fxk-space-hint {
+  position:absolute;bottom:max(14px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:11px;padding:8px 17px 9px;width:min(620px,78vw);
+  border:1px solid #b18d64;border-radius:22px 7px 20px 6px;
+  background:linear-gradient(110deg,#eadbbce9,#d9bd90e8);
+  box-shadow:0 3px 14px #1f1a1366;color:#59412a;
+}
+.fxk-space-smallseal {display:grid;place-items:center;min-width:26px;width:26px;height:26px;background:#a5553f;color:#f4dfb6;border-radius:3px;font-size:17px}
+.fxk-space-hint strong{display:block;font-size:14px;letter-spacing:.10em;font-weight:600;color:#78412d}
+.fxk-space-hint .fxk-space-status{display:block;font-size:12px;line-height:1.4;margin-top:2px}
+.fxk-space-alert .fxk-space-status{color:#a0452f}
+.fxk-space-labels{position:absolute;inset:0;pointer-events:none}
+.fxk-space-worldlabel {
+  position:absolute;top:0;left:0;display:block;white-space:nowrap;
+  color:#f1e4c8;background:#493b2dcc;padding:3px 7px;border:1px solid #b49a6d91;border-radius:9px 3px 7px 4px;
+  font-size:12px;line-height:1.25;letter-spacing:.05em;text-shadow:0 1px 2px #272016;
+  box-shadow:0 1px 4px #21180e70;pointer-events:none
+}
+.fxk-space-worldlabel[data-kind="ingredient"]{background:#536443dd;color:#ede6c7}
+.fxk-space-worldlabel[data-kind="fire"]{background:#8f4d32d9;color:#f2d3a4}
+@media(max-width:700px){
+  .fxk-space-head{top:9px;left:8px;max-width:calc(100vw - 16px);gap:5px;padding:6px}
+  .fxk-space-head h2{font-size:20px}.fxk-space-head small{font-size:9px}
+  .fxk-space-seal{width:28px;height:28px;font-size:19px}.fxk-space-date{font-size:10px}
+  .fxk-space-scroll{left:8px;top:62px;width:min(235px,43vw);padding:8px}
+  .fxk-space-recipe-desc{display:none}
+  .fxk-space-scroll .fxk-space-actions{gap:2px}
+  .fxk-space-actions button{font-size:10px;padding:3px 5px}
+  .fxk-space-hint{bottom:9px;width:88vw;padding:7px 10px;gap:7px}
+  .fxk-space-hint strong{font-size:12px}.fxk-space-hint .fxk-space-status{font-size:11px}
+  .fxk-space-worldlabel{font-size:11px}
+}

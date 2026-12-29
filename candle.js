@@ -63,7 +63,7 @@ export function createCandle(scene,camera,renderer,{onChange=()=>{},home=HOME,ca
   // Three PointLight intensity is candela; decay 2 is the inverse-square law.
   const light=new THREE.PointLight(0xffb774,0,7.2,2);
   light.name='单烛 · 局部物理光';light.position.set(0,.305,0);root.add(light);
-  light.castShadow=true;light.shadow.autoUpdate=false;
+  light.castShadow=false;light.visible=true;light.shadow.autoUpdate=false;
   light.shadow.mapSize.set(512,512);light.shadow.camera.near=.025;light.shadow.camera.far=7.2;
   light.shadow.camera.updateProjectionMatrix();light.shadow.normalBias=.0024;light.shadow.bias=-.00021;light.shadow.radius=1.3;
   let held=false,lit=false,placing=false,touched=false,night=false,quality='auto',coarse=false,elapsed=0,lastShadow=-1000,needsShadow=true;
@@ -75,9 +75,9 @@ export function createCandle(scene,camera,renderer,{onChange=()=>{},home=HOME,ca
       home:[...home]};
   }
   const emit=()=>{onChange(state());return state();};
-  function mark(){needsShadow=true;light.shadow.needsUpdate=true;renderer.shadowMap.needsUpdate=true;}
+  function mark(){if(!light.castShadow)return;needsShadow=true;light.shadow.needsUpdate=true;renderer.shadowMap.needsUpdate=true;}
   function setLit(value,{manual=true}={}){
-    if(manual)touched=true;lit=!!value;flameRoot.visible=lit;ember.visible=lit;light.visible=lit;
+    if(manual)touched=true;lit=!!value;flameRoot.visible=lit;ember.visible=lit;light.visible=true;light.castShadow=lit&&(quality==='high'||quality==='ultra');
     light.intensity=lit?1.35:0;wax.emissiveIntensity=lit?.27:0;
     if(lit)mark();else{light.shadow.needsUpdate=false;needsShadow=false;}
     return emit();
@@ -89,9 +89,10 @@ export function createCandle(scene,camera,renderer,{onChange=()=>{},home=HOME,ca
     else if(!night&&was&&!touched)setLit(false,{manual:false});
   }
   function setQuality(q,isCoarse=false){
-    coarse=!!isCoarse;quality=q;
+    coarse=!!isCoarse;quality=q;light.castShadow=lit&&(quality==='high'||quality==='ultra');
+    if(!light.castShadow){light.shadow.map?.dispose();light.shadow.map=null;light.shadow.needsUpdate=false;needsShadow=false;}
     const size=quality==='ultra'?(coarse?640:896):quality==='high'?512:quality==='low'?256:384;
-    if(light.shadow.mapSize.x!==size){light.shadow.map?.dispose();light.shadow.map=null;light.shadow.mapSize.set(size,size);mark();}
+    if(light.shadow.mapSize.x!==size){light.shadow.map?.dispose();light.shadow.map=null;light.shadow.mapSize.set(size,size);}if(light.castShadow)mark();
   }
   function setOccluders(list=[]){boxes=list.filter(b=>b?.min&&b?.max).map(b=>new THREE.Box3(V(b.min.x,b.min.y,b.min.z),V(b.max.x,b.max.y,b.max.z)));}
   function canReach(){return held||root.position.distanceTo(camera.position)<=REACH;}
@@ -118,10 +119,14 @@ export function createCandle(scene,camera,renderer,{onChange=()=>{},home=HOME,ca
     const r=renderer.domElement.getBoundingClientRect();if(!r.width||!r.height)return null;
     ndc.set((x-r.left)/r.width*2-1,-(y-r.top)/r.height*2+1);camera.updateMatrixWorld(true);
     viewRay.setFromCamera(ndc,camera);viewRay.near=.12;viewRay.far=REACH+.25;
-    const list=[];scene.traverseVisible(o=>{
+    const list=[],box=new THREE.Box3(),hitPoint=V();scene.traverseVisible(o=>{
       if(!o.isMesh||o.userData.ignorePick||o.userData.pickThrough)return;
       for(let p=o;p;p=p.parent)if(p===root)return;
-      if(o.material?.transparent&&o.material?.opacity<.65)return;list.push(o);
+      if(o.material?.transparent&&o.material?.opacity<.65)return;
+      if(o.isInstancedMesh){if(!o.boundingBox)o.computeBoundingBox();if(o.boundingBox)box.copy(o.boundingBox).applyMatrix4(o.matrixWorld);else{list.push(o);return;}}
+      else{if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();if(!o.geometry.boundingBox){list.push(o);return;}box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);}
+      if(box.distanceToPoint(viewRay.ray.origin)>viewRay.far)return;
+      if(viewRay.ray.intersectBox(box,hitPoint)&&hitPoint.distanceTo(viewRay.ray.origin)<=viewRay.far)list.push(o);
     });
     const hits=viewRay.intersectObjects(list,false),nm=new THREE.Matrix3(),normal=V();
     for(const hit of hits){
@@ -162,7 +167,7 @@ export function createCandle(scene,camera,renderer,{onChange=()=>{},home=HOME,ca
       const ray=new THREE.Ray(a,direction.clone().multiplyScalar(1/len)),hit=V();
       let max=len;
       for(const original of boxes){
-        if(original.containsPoint(a))continue;
+        if(original.max.x<Math.min(a.x,q.x)-.08||original.min.x>Math.max(a.x,q.x)+.08||original.max.z<Math.min(a.z,q.z)-.08||original.min.z>Math.max(a.z,q.z)+.08||original.max.y<Math.min(a.y,q.y)-.04||original.min.y>Math.max(a.y,q.y)+.04||original.containsPoint(a))continue;
         const d=ray.intersectBox(original,hit);if(d)max=Math.min(max,Math.max(.10,hit.distanceTo(a)-.078));
       }
       q.copy(a).addScaledVector(direction,max/len);
@@ -183,8 +188,8 @@ export function createCandle(scene,camera,renderer,{onChange=()=>{},home=HOME,ca
     flameRoot.rotation.x=.052*Math.sin(elapsed*6.1+.6);
     flame.scale.set(1+.035*Math.sin(elapsed*9.2),f,1+.026*Math.sin(elapsed*11.1));
     light.getWorldPosition(lastLight);
-    const interval=quality==='low'?.22:quality==='auto'?.14:quality==='ultra'?.095:.115;
-    if(needsShadow||elapsed-lastShadow>interval&&prev.distanceToSquared(lastLight)>.035*.035){
+    const interval=renderer.userData?.fxMoving?(quality==='ultra'?.35:.48):(quality==='ultra'?.20:.28);
+    if(light.castShadow&&(needsShadow||elapsed-lastShadow>interval&&prev.distanceToSquared(lastLight)>.045*.045)){
       prev.copy(lastLight);lastShadow=elapsed;needsShadow=false;light.shadow.needsUpdate=true;renderer.shadowMap.needsUpdate=true;
     }
   }

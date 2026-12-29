@@ -1,0 +1,70 @@
+{
+  "format": "rgba16f-le-cubeuv",
+  "version": 1,
+  "maps": {
+    "indoor-day": {
+      "file": "indoor-day.bin",
+      "width": 336,
+      "height": 256,
+      "peakAz": 0,
+      "peakAltitude": 0,
+      "size": 688128
+    },
+    "indoor-cloudy": {
+      "file": "indoor-cloudy.bin",
+      "width": 336,
+      "height": 256,
+      "peakAz": 0,
+      "peakAltitude": 0,
+      "size": 688128
+    },
+    "indoor-dusk": {
+      "file": "indoor-dusk.bin",
+      "width": 336,
+      "height": 256,
+      "peakAz": 0,
+      "peakAltitude": 0,
+      "size": 688128
+    },
+    "indoor-night": {
+      "file": "indoor-night.bin",
+      "width": 336,
+      "height": 256,
+      "peakAz": 0,
+      "peakAltitude": 0,
+      "size": 688128
+    },
+    "outdoor-day": {
+      "file": "outdoor-day.bin",
+      "width": 384,
+      "height": 512,
+      "peakAz": 0.6273981422452273,
+      "peakAltitude": 1.2992817273391382,
+      "size": 1572864
+    },
+    "outdoor-cloudy": {
+      "file": "outdoor-cloudy.bin",
+      "width": 384,
+      "height": 512,
+      "peakAz": -0.20708740636456155,
+      "peakAltitude": 0.6059224112148283,
+      "size": 1572864
+    },
+    "outdoor-dusk": {
+      "file": "outdoor-dusk.bin",
+      "width": 384,
+      "height": 512,
+      "peakAz": 0.6672816427302539,
+      "peakAltitude": 0.18867963690993386,
+      "size": 1572864
+    },
+    "outdoor-night": {
+      "file": "outdoor-night.bin",
+      "width": 384,
+      "height": 512,
+      "peakAz": 0.6212622190936846,
+      "peakAltitude": 0.29605829206192874,
+      "size": 1572864
+    }
+  }
+}

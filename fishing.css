@@ -1,0 +1,35 @@
+/* 临流垂钓 · the river remains in view. Only the current rod action has UI. */
+.fxfish-root{position:fixed;inset:0;z-index:230;color:#f3e6c7;font-family:"Songti SC","Songti TC","Noto Serif CJK SC",STSong,"PingFang SC",serif;isolation:isolate;overscroll-behavior:contain;touch-action:none;-webkit-user-select:none;user-select:none}
+.fxfish-root[hidden],.fxfish-root [hidden]{display:none!important}.fxfish-root *{box-sizing:border-box}
+.fxfish-ui{position:absolute;inset:0;isolation:isolate;background:linear-gradient(180deg,#19221d33 0,transparent 25%,transparent 65%,#111b16a0 100%);pointer-events:none}
+.fxfish-gesture{position:absolute;inset:0;pointer-events:auto;touch-action:none;cursor:crosshair;-webkit-tap-highlight-color:transparent}
+.fxfish-head{position:absolute;inset:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) auto max(14px,env(safe-area-inset-left));display:flex;align-items:flex-start;justify-content:space-between;gap:14px;pointer-events:none;text-shadow:0 2px 5px #121912bb}
+.fxfish-head>div{background:#253326a8;border:1px solid #c3ad7952;padding:8px 12px 9px;border-radius:3px;min-width:148px}
+.fxfish-head small{font-size:11px;letter-spacing:.17em;color:#decaa3}
+.fxfish-head h2{font-size:clamp(20px,3.0vmin,31px);font-weight:500;letter-spacing:.10em;margin:3px 0 2px;line-height:1.2}
+.fxfish-climate{font-size:11px;color:#dac7a4}
+.fxfish-root button{font:inherit;min-height:46px;border:1px solid #b7a17cbb;color:#f6e8c8;background:#26342bdc;border-radius:3px;padding:9px 14px;cursor:pointer;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent}
+.fxfish-root button:focus-visible{outline:2px solid #edd1a0;outline-offset:3px}
+.fxfish-root button:hover:not(:disabled){background:#41503e;outline-color:#d9bd83}
+.fxfish-root button:disabled{opacity:.57;cursor:default}
+.fxfish-control{position:absolute;bottom:max(14px,calc(env(safe-area-inset-bottom) + 7px));left:50%;transform:translateX(-50%);width:min(525px,calc(100vw - 28px));display:grid;gap:8px;padding:12px 15px;border:1px solid #baaa8655;border-radius:4px;background:linear-gradient(145deg,#202d25e8,#141f1be5);box-shadow:0 8px 22px #141a145e;pointer-events:auto}
+.fxfish-status{font-size:clamp(15px,2.35vmin,20px);letter-spacing:.05em;text-align:center;line-height:1.35}
+.fxfish-meter{display:grid;gap:4px}.fxfish-meter-row{display:flex;justify-content:space-between;color:#dfd0ae;font-size:12px}
+.fxfish-track{height:8px;background:#121b16;border:1px solid #97876388;border-radius:2px;overflow:hidden}
+.fxfish-track i{display:block;background:linear-gradient(90deg,#71866b,#aabf8c);height:100%;width:0}
+.fxfish-meter[data-warn=mid] .fxfish-track i{background:#d0ad69}.fxfish-meter[data-warn=high] .fxfish-track i{background:#c96550}
+.fxfish-root .fxfish-grip{width:100%;min-height:58px;border-color:#c3af7f;background:#e1d0a9;color:#302e22;letter-spacing:.12em;font-size:17px;touch-action:none}
+.fxfish-root[data-phase=bite] .fxfish-grip{background:#9c4e3b;color:#fff0d2;border-color:#e0c08e}.fxfish-root[data-phase=reeling] .fxfish-grip:active,.fxfish-root[data-phase=aim] .fxfish-grip{background:#738262;color:#f8eccc}
+.fxfish-gesture-help{font-size:11px;line-height:1.35;text-align:center;color:#d0c1a1}
+.fxfish-cue{position:absolute;left:50%;top:45%;transform:translate(-50%,-100%);pointer-events:none;text-shadow:0 1px 3px #182216}
+.fxfish-cue span{display:inline-block;font-size:13px;background:#3e3b27d4;border:1px solid #f0d9a9bb;padding:4px 9px;border-radius:3px;white-space:nowrap;color:#fff0c6}.fxfish-root[data-phase=bite] .fxfish-cue span{background:#9e4438e9;color:#fff2cf}
+.fxfish-catch{position:absolute;bottom:max(17px,calc(env(safe-area-inset-bottom) + 9px));left:50%;transform:translateX(-50%);width:min(530px,calc(100vw - 28px));background:linear-gradient(135deg,#323c2eeb,#233126f6);border:1px solid #b9a67e;box-shadow:0 9px 35px #09160e77;padding:18px 21px;border-radius:4px;pointer-events:auto;text-align:center}
+.fxfish-catch-small{font-size:11px;letter-spacing:.14em;color:#cfbd96;margin:0}.fxfish-catch h3{font-size:clamp(25px,4vmin,35px);font-weight:500;letter-spacing:.16em;margin:5px 0}
+.fxfish-measure{color:#e6d7b5;font-size:14px;margin:4px 0}.fxfish-jar-note{font-size:12px;color:#cdbd9a;line-height:1.5;margin:8px 0 12px}
+.fxfish-choices{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px}.fxfish-choices button{min-width:0;padding:8px 5px;font-size:15px}.fxfish-choices button[data-fish=tank]{background:#657c61;border-color:#c9ca9b}
+@media(max-width:650px){.fxfish-head{inset:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) auto max(8px,env(safe-area-inset-left))}.fxfish-head>div{min-width:0;padding:6px 8px}.fxfish-head h2{font-size:19px}.fxfish-head small,.fxfish-climate{font-size:10px}.fxfish-control{padding:9px 11px;gap:6px}.fxfish-status{font-size:15px}.fxfish-root .fxfish-grip{min-height:55px;font-size:16px}.fxfish-catch{padding:13px 10px}.fxfish-choices button{font-size:13px}.fxfish-cue span{font-size:12px}}
+@media(max-height:460px){.fxfish-head>div{padding:3px 6px}.fxfish-head h2{font-size:16px}.fxfish-control{padding:6px;gap:3px}.fxfish-root .fxfish-grip{min-height:42px;font-size:14px}.fxfish-gesture-help{display:none}.fxfish-catch{padding:6px 10px}.fxfish-catch h3{font-size:22px}.fxfish-jar-note{margin:2px 0 6px}}
+/* Preserve the meaning and contrast of the three distinct paper slips when the cursor hovers. */
+.fxfish-root .fxfish-catch button[data-fish=inventory]:hover:not(:disabled),.fxfish-root .fxfish-catch button[data-fish=inventory]:focus-visible{background:#c6a37a;color:#2c2118}
+.fxfish-root .fxfish-catch button[data-fish=tank]:hover:not(:disabled),.fxfish-root .fxfish-catch button[data-fish=tank]:focus-visible{background:#537d86;color:#fff3d8}
+.fxfish-root .fxfish-catch button[data-fish=release]:hover:not(:disabled),.fxfish-root .fxfish-catch button[data-fish=release]:focus-visible{background:#f1e7cc;color:#355762}

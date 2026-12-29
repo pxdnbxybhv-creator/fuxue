@@ -76,9 +76,10 @@ export async function buildFarmAndPets(scene,options={}){
  const heightAt=(x,z)=>{const y=Number(ground(x,z));return Number.isFinite(y)?y:0},root=new THREE.Group();root.name='田园与小院动物';scene.add(root);
  const modelResult=await Promise.allSettled([loadAnimal('barred-rock-chicken.glb',.44,'hen'),loadAnimal('farm-duck.glb',.38,'duck'),loadAnimal('russian-blue-cat.glb',.33,'cat')]);
  const models={},assetErrors=[];['hen','duck','cat'].forEach((k,i)=>{if(modelResult[i].status==='fulfilled')models[k]=modelResult[i].value;else assetErrors.push(k+': '+String(modelResult[i].reason))});if(assetErrors.length)console.warn('田园动物素材：',assetErrors);
- const state=()=>life.getState?.()||defaults(),initial=state(),day=()=>Math.max(1,Math.floor(state().day||1)),season=()=>seasonOf(state().season),inv=()=>state().inventory||{},consume=cost=>life.consume?.(cost)===true,add=(items,meta)=>typeof life.add==='function'&&life.add(items,meta)!==false;
+ const state=()=>life.getState?.()||defaults(),clock=()=>life.getClock?.()||state(),initial=clock(),day=()=>Math.max(1,Math.floor(clock().day||1)),season=()=>seasonOf(clock().season),inv=()=>state().inventory||{},consume=cost=>life.consume?.(cost)===true,add=(items,meta)=>typeof life.add==='function'&&life.add(items,meta)!==false;
  const local=options.snapshot||memory.get('fuxue.farm.v3',{}),plots=[],creatures=[],colliders=[],stations={farm:{position:[.1,1.6,7.85],target:[.05,.15,11.95]},animals:{position:[7.10,1.6,9.35],target:[7.55,.22,12.65]}};
- let seenDay=Number.isInteger(local.seenDay)?Math.min(local.seenDay,day()):day(),weather='clear',disposed=false,active=null,lastFocus=null,elapsed=0;
+ let seenDay=Number.isInteger(local.seenDay)?Math.min(local.seenDay,day()):day(),seenSeason=seasonOf(local.seenSeason||initial.season),weather='clear',disposed=false,active=null,lastFocus=null,elapsed=0,lastClockCheck=-Infinity;
+ const updateStats={frames:0,clockChecks:0,animalSteps:0,morphSteps:0,farSkips:0,plotBuilds:0,soilUpdates:0,saves:0};
  const soilMap=soilTexture(),leafMap=leafTexture(),woodMap=woodTexture(),shadowMap=shadowTexture(),materials=[],geometries=[];
  const mat=o=>{const m=new THREE.MeshStandardMaterial(o);materials.push(m);return m};
  const geo=g=>{geometries.push(g);return g};
@@ -107,10 +108,11 @@ export async function buildFarmAndPets(scene,options={}){
   let age=old&&Number.isFinite(old.age)?clamp(old.age,0,crop?FARM_CROPS[crop].days:0):crop?(i===5?FARM_CROPS[crop].days:i===3?1:0):0;
   const p={id,i,x,y,z,g,topMat,cropGroup,puddle,crop,age,watered:!!old?.watered,watering:0,drops:null};plots.push(p);renderPlot(p);return p
  }
- function layer(parent,g,m,transforms){if(!transforms.length)return;const o=new THREE.InstancedMesh(g,m,transforms.length),d=new THREE.Object3D();transforms.forEach((a,i)=>{d.position.set(a[0],a[1],a[2]);d.rotation.set(a[3]||0,a[4]||0,a[5]||0,'YXZ');d.scale.set(a[6]??1,a[7]??1,a[8]??1);d.updateMatrix();o.setMatrixAt(i,d.matrix);if(a[9])o.setColorAt(i,new THREE.Color(a[9]))});o.castShadow=true;o.receiveShadow=true;parent.add(o)}
+ function layer(parent,g,m,transforms){if(!transforms.length)return;const o=new THREE.InstancedMesh(g,m,transforms.length),d=new THREE.Object3D();transforms.forEach((a,i)=>{d.position.set(a[0],a[1],a[2]);d.rotation.set(a[3]||0,a[4]||0,a[5]||0,'YXZ');d.scale.set(a[6]??1,a[7]??1,a[8]??1);d.updateMatrix();o.setMatrixAt(i,d.matrix);if(a[9])o.setColorAt(i,new THREE.Color(a[9]))});o.castShadow=true;o.receiveShadow=true;o.updateMatrix();o.matrixAutoUpdate=false;parent.add(o)}
  function stemTransform(a,b,r=.9){const p=v(...a),q=v(...b),d=q.clone().sub(p),m=p.add(q).multiplyScalar(.5),rot=new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(v(0,1,0),d.clone().normalize()),'YXZ');return [m.x,m.y,m.z,rot.x,rot.y,rot.z,r,d.length(),r]}
+ function updateSoil(p){updateStats.soilUpdates++;p.topMat.color.set(p.watered?0xa18b70:0xd6c8b4);p.topMat.roughness=p.watered?.78:.98;p.puddle.visible=!!p.crop&&['rice','lotusRoot'].includes(p.crop)&&(p.watered||p.age>0);}
  function renderPlot(p){
-  for(const o of p.cropGroup.children)o.dispose?.();p.cropGroup.clear();p.topMat.color.set(p.watered?0xa18b70:0xd6c8b4);p.topMat.roughness=p.watered?.78:.98;p.puddle.visible=!!p.crop&&['rice','lotusRoot'].includes(p.crop)&&(p.watered||p.age>0);if(!p.crop)return;
+  updateStats.plotBuilds++;for(const o of p.cropGroup.children)o.dispose?.();p.cropGroup.clear();updateSoil(p);if(!p.crop)return;
   const crop=FARM_CROPS[p.crop],m=cropMaterials(p.crop),progress=clamp((p.age+.25)/(crop.days+.25),.13,1),r=rand(923+p.i*301+Object.keys(FARM_CROPS).indexOf(p.crop)*31),leaves=[],stems=[],fruit=[],mature=p.age>=crop.days;
   const plants=crop.kind==='grass'?[[5,5]]:crop.kind==='lotus'?[[3,3]]:crop.kind==='vine'?[[3,3]]:[[4,3]];
   const [nx,nz]=plants[0];for(let u=0;u<nx;u++)for(let q=0;q<nz;q++){
@@ -191,26 +193,37 @@ export async function buildFarmAndPets(scene,options={}){
   const sh=mesh(g,shadowGeo,shadowMat,0,.004,0,model?model.width*1.35:.30,model?model.length*1.35:.42,1);sh.rotation.x=-Math.PI/2;sh.castShadow=sh.receiveShadow=false;sh.userData.ignorePick=true
  }
  for(const d of animalDefs){const ss=local.animals?.find?.(a=>a.id===d.id),g=new THREE.Group(),x=Number.isFinite(ss?.x)?clamp(ss.x,animalZone.minX,animalZone.maxX):d.start[0],z=Number.isFinite(ss?.z)?clamp(ss.z,animalZone.minZ,animalZone.maxZ):d.start[1];g.position.set(x,heightAt(x,z),z);g.rotation.y=ss?.yaw||0;g.name=d.name+' · '+labels[d.kind];g.userData.interact={type:'animal',id:d.id,label:d.name+' · '+labels[d.kind]};root.add(g);
-  const a={...d,g,mesh:null,fedDay:Number.isInteger(ss?.fedDay)?ss.fedDay:day()-1,affection:clamp(Number(ss?.affection)||0,0,100),petDay:ss?.petDay||0,eggs:clamp(Number(ss?.eggs)||0,0,4),target:v(x,0,z),activity:'idle',timer:1+creatures.length*.44,phase:Math.random()*TAU,respond:0};appearance(a,d,models[d.kind]);creatures.push(a)
+  const a={...d,g,mesh:null,fedDay:Number.isInteger(ss?.fedDay)?ss.fedDay:day()-1,affection:clamp(Number(ss?.affection)||0,0,100),petDay:ss?.petDay||0,eggs:clamp(Number(ss?.eggs)||0,0,4),target:v(x,0,z),activity:'idle',timer:1+creatures.length*.44,phase:Math.random()*TAU,respond:0,accum:0,lod:'near'};appearance(a,d,models[d.kind]);g.updateMatrix();g.matrixAutoUpdate=false;for(const child of g.children){child.updateMatrix();child.matrixAutoUpdate=false;}creatures.push(a)
  }
  function refreshEggs(){const n=creatures.reduce((sum,a)=>sum+(a.kind==='cat'?0:a.eggs),0);eggs.forEach((e,i)=>e.visible=i<Math.min(n,eggs.length))}
  refreshEggs();
- function snapshot(){return {version:3,seenDay,plots:plots.map(p=>({id:p.id,crop:p.crop,age:p.age,watered:p.watered})),animals:creatures.map(a=>({id:a.id,x:a.g.position.x,z:a.g.position.z,yaw:a.g.rotation.y,fedDay:a.fedDay,affection:a.affection,petDay:a.petDay,eggs:a.eggs}))}}
- function save(){memory.set('fuxue.farm.v3',snapshot());try{changed(snapshot())}catch{}}
+ root.traverse(o=>{if(o!==root){o.updateMatrix();o.matrixAutoUpdate=false;}});
+ function snapshot(){return {version:3,seenDay,seenSeason,plots:plots.map(p=>({id:p.id,crop:p.crop,age:p.age,watered:p.watered})),animals:creatures.map(a=>({id:a.id,x:a.g.position.x,z:a.g.position.z,yaw:a.g.rotation.y,fedDay:a.fedDay,affection:a.affection,petDay:a.petDay,eggs:a.eggs}))}}
+ function save(){const snap=snapshot();updateStats.saves++;if(typeof options.onChange!=='function')memory.set('fuxue.farm.v3',snap);try{changed(snap)}catch{}}
  function emit(type,detail={}){document.dispatchEvent(new CustomEvent('fuxue:life-action',{detail:{type,...detail}}))}
- function loadSnapshot(s){if(!s||!Array.isArray(s.plots))return false;seenDay=Number.isInteger(s.seenDay)?Math.min(s.seenDay,day()):day();for(const p of plots){const q=s.plots.find(a=>a.id===p.id);if(!q)continue;p.crop=FARM_CROPS[q.crop]?q.crop:null;p.age=p.crop?clamp(Number(q.age)||0,0,FARM_CROPS[p.crop].days):0;p.watered=!!q.watered;renderPlot(p)}
-  for(const a of creatures){const q=s.animals?.find(x=>x.id===a.id);if(!q)continue;a.fedDay=Number.isInteger(q.fedDay)?q.fedDay:a.fedDay;a.affection=clamp(Number(q.affection)||0,0,100);a.eggs=clamp(Number(q.eggs)||0,0,4);if(Number.isFinite(q.x)&&Number.isFinite(q.z)){a.g.position.x=clamp(q.x,animalZone.minX,animalZone.maxX);a.g.position.z=clamp(q.z,animalZone.minZ,animalZone.maxZ);a.g.position.y=heightAt(a.g.position.x,a.g.position.z);a.g.rotation.y=Number(q.yaw)||0;a.target.copy(a.g.position)}}refreshEggs();save();return true}
- function syncDays(){const now=day();if(now<seenDay){seenDay=now;return}if(now===seenDay)return;const rain=['rain','storm','雨','rainy','snow','雪'].includes(weather);
-  for(let d0=seenDay;d0<now&&d0<seenDay+365;d0++){
-   for(const p of plots){if(!p.crop)continue;const c=FARM_CROPS[p.crop];if(p.age<c.days&&c.season.includes(season())&&(p.watered||rain))p.age++;p.watered=rain}
-   for(const a of creatures){if(a.kind!=='cat'&&a.fedDay>=d0)a.eggs=Math.min(4,a.eggs+1)}
-  }seenDay=now;for(const p of plots)renderPlot(p);refreshEggs();save();if(active)renderUI()
+ function loadSnapshot(s){if(!s||!Array.isArray(s.plots))return false;seenDay=Number.isInteger(s.seenDay)?Math.min(s.seenDay,day()):day();seenSeason=seasonOf(s.seenSeason||season());for(const p of plots){const q=s.plots.find(a=>a.id===p.id);if(!q)continue;p.crop=FARM_CROPS[q.crop]?q.crop:null;p.age=p.crop?clamp(Number(q.age)||0,0,FARM_CROPS[p.crop].days):0;p.watered=!!q.watered;renderPlot(p)}
+  for(const a of creatures){const q=s.animals?.find(x=>x.id===a.id);if(!q)continue;a.fedDay=Number.isInteger(q.fedDay)?q.fedDay:a.fedDay;a.affection=clamp(Number(q.affection)||0,0,100);a.eggs=clamp(Number(q.eggs)||0,0,4);if(Number.isFinite(q.x)&&Number.isFinite(q.z)){a.g.position.x=clamp(q.x,animalZone.minX,animalZone.maxX);a.g.position.z=clamp(q.z,animalZone.minZ,animalZone.maxZ);a.g.position.y=heightAt(a.g.position.x,a.g.position.z);a.g.rotation.y=Number(q.yaw)||0;a.g.updateMatrix();a.target.copy(a.g.position)}}refreshEggs();save();return true}
+ function syncDays(c=clock()){
+  const now=Math.max(1,Math.floor(c.day||1)),currentSeason=seasonOf(c.season);
+  if(now<=seenDay)return false; // monotone Beijing days; never replay elapsed dates.
+  const rain=['rain','storm','雨','rainy','snow','雪'].includes(weather);
+  // A saved watering/feed action represents a single observed natural day, not
+  // imaginary actions on every date since the player last opened the garden.
+  // Current weather cannot retroactively water a crop for weeks of absence.
+  for(const p of plots){
+    if(!p.crop)continue;const spec=FARM_CROPS[p.crop],age=p.age,watered=p.watered;
+    if(age<spec.days&&watered&&spec.season.includes(seenSeason))p.age++;
+    p.watered=rain&&spec.season.includes(currentSeason)&&p.age<spec.days;
+    if(p.age!==age)renderPlot(p);else if(p.watered!==watered)updateSoil(p);
+  }
+  for(const a of creatures)if(a.kind!=='cat'&&a.fedDay>=seenDay&&a.fedDay<now)a.eggs=Math.min(4,a.eggs+1);
+  seenDay=now;seenSeason=currentSeason;refreshEggs();save();if(active)renderUI();return true;
  }
  const droplets=[];const dropMat=new THREE.MeshBasicMaterial({color:0xc2d7d4,transparent:true,opacity:.7});materials.push(dropMat);
  function splash(p){for(let i=0;i<15;i++){const o=mesh(root,grainGeo,dropMat,p.x+(Math.random()-.5)*.8,p.y+.39+Math.random()*.24,p.z+(Math.random()-.5)*.64,.012,.026,.012);o.castShadow=false;droplets.push({o,vy:-.15-Math.random()*.15,t:.5})}}
  const getPlot=id=>plots.find(x=>x.id===id),getAnimal=id=>creatures.find(x=>x.id===id);
  function plant(id,crop){syncDays();const p=getPlot(id),c=FARM_CROPS[crop];if(!p||p.crop||!c)return false;if(!c.season.includes(season())){notify('此时不是'+c.name+'的适播期。');return false}if(!consume({['seed-'+crop]:1})){notify('缺少'+c.name+'种子。');return false}p.crop=crop;p.age=0;p.watered=false;renderPlot(p);save();emit('plant',{crop,id});notify('已播下'+c.name+'，点田垄为它浇水。');return true}
- function waterPlot(id){syncDays();const p=getPlot(id);if(!p?.crop||p.watered)return false;p.watered=true;splash(p);renderPlot(p);save();emit('water',{id});notify('给'+FARM_CROPS[p.crop].name+'浇过水了。');return true}
+ function waterPlot(id){syncDays();const p=getPlot(id);if(!p?.crop||p.watered)return false;p.watered=true;splash(p);updateSoil(p);save();emit('water',{id});notify('给'+FARM_CROPS[p.crop].name+'浇过水了。');return true}
  function harvest(id){syncDays();const p=getPlot(id);if(!p?.crop)return false;const crop=p.crop,c=FARM_CROPS[crop];if(p.age<c.days)return false;const items={[crop]:c.amount,['seed-'+crop]:1};if(!add(items,{from:'farm',plot:id}))return false;p.crop=null;p.age=0;p.watered=false;renderPlot(p);save();emit('harvest',{crop,amount:c.amount});notify('收获'+c.name+' ×'+c.amount+'，并留下种子。');return true}
  function pickFeed(a){if(a.kind==='cat')return inv().fish>0?{fish:1}:null;return inv().rice>0?{rice:1}:inv().wheat>0?{wheat:1}:null}
  function feed(id){syncDays();const list=id==='feed-poultry'?creatures.filter(a=>a.kind!=='cat'):id==='feed-cat'?creatures.filter(a=>a.kind==='cat'):[getAnimal(id)].filter(Boolean);
@@ -219,16 +232,18 @@ export async function buildFarmAndPets(scene,options={}){
  }
  function pet(id){const a=getAnimal(id);if(!a)return false;if(a.petDay!==day()){a.affection=clamp(a.affection+4,0,100);a.petDay=day();save()}a.respond=2.4;a.activity='pet';a.timer=2.4;a.target.copy(a.g.position);emit('pet',{id,kind:a.kind});notify(a.name+(a.kind==='cat'?'慢慢抬起头，蹭了蹭你。':'停下来望向你。'));return true}
  function collectEggs(){syncDays();const total=creatures.reduce((n,a)=>n+(a.kind==='cat'?0:a.eggs),0);if(!total){notify('巢里暂时没有蛋，记得喂食，明日再来。');return false}if(!add({egg:total},{from:'nest'}))return false;for(const a of creatures)a.eggs=0;refreshEggs();save();emit('egg',{amount:total});notify('拾得鸡鸭蛋 ×'+total+'。');return true}
- function advance(){if(typeof life.advanceDays==='function')life.advanceDays(1);else life.advanceDay?.();syncDays();renderUI()}
+ function advance(){if(typeof life.syncCalendar==='function')life.syncCalendar();const grew=syncDays();renderUI();if(!grew)notify('田园随北京时间自然换日，明日继续照料。');return grew}
  // Brief, contextual field journal only while looking after a selected plot or animal.
  if(!document.querySelector('link[data-fuxue-farm]')){const l=node('link');l.rel='stylesheet';l.href=CSS.href;l.dataset.fuxueFarm='';document.head.append(l)}
  const modal=node('div','fxfarm-root');modal.hidden=true;modal.innerHTML='<section class="fxfarm-panel" role="dialog" aria-modal="true" aria-labelledby="fxfarm-title"><header><div><small>拂雪 · 四时田园</small><h2 id="fxfarm-title"></h2></div><button data-farm="close" aria-label="关上田园小册">归田 ×</button></header><p class="fxfarm-intro"></p><div class="fxfarm-content"></div><footer class="fxfarm-foot"></footer></section>';document.body.append(modal);
  function button(act,label,data={}){const b=node('button','',label);b.type='button';b.dataset.farm=act;for(const [k,v] of Object.entries(data))b.dataset[k]=v;return b}
- function renderUI(){if(!active)return;const title=modal.querySelector('h2'),intro=modal.querySelector('.fxfarm-intro'),body=modal.querySelector('.fxfarm-content'),foot=modal.querySelector('.fxfarm-foot');body.replaceChildren();foot.replaceChildren();const seasonName=CH[season()]||'春';foot.append(node('span','',seasonName+' · 第 '+day()+' 日'));
-  if(active.kind==='plot'){const p=getPlot(active.id);title.textContent='田垄 '+(p.i+1);if(!p.crop){intro.textContent='择一种当季作物播下。播种后，直接点田垄浇水，成熟时点田垄收成。';body.className='fxfarm-content fxfarm-seeds';for(const [k,c] of Object.entries(FARM_CROPS)){const n=inv()['seed-'+k]||0,b=button('plant',c.name,{crop:k});b.innerHTML='<b>'+c.name+'</b><small>'+c.days+' 次浇水 · '+c.season.map(s=>CH[s]).join('')+' · 种 '+n+'</small>';b.disabled=!c.season.includes(season())||!n;body.append(b)}}else{const c=FARM_CROPS[p.crop];body.className='fxfarm-content';intro.textContent=c.name+' · 生长 '+p.age+' / '+c.days+' 日'+(p.watered?' · 已润土':' · 需浇水');const meter=node('progress','');meter.max=c.days;meter.value=p.age;body.append(meter);if(p.age>=c.days)body.append(button('harvest','收取成熟'+c.name));else if(!p.watered)body.append(button('water','浇水'))}
-   const next=button('next','收工，过一日');foot.append(next)
-  }else if(active.kind==='animal'){const a=getAnimal(active.id);title.textContent=a.name;intro.textContent=labels[a.kind]+' · '+(a.fedDay>=day()?'饱腹':'等候添食')+' · 亲近 '+a.affection;body.className='fxfarm-content';body.append(button('feed',a.kind==='cat'?'喂鱼':'添谷物'),button('pet','轻轻抚摸'));if(a.kind!=='cat')body.append(button('eggs','去巢拾蛋'));foot.append(button('next','过一日'))
-  }else {title.textContent='田园小册';intro.textContent='田垄可直接播种、浇水与采收。禽舍可添食、抚摸和拾蛋。';body.className='fxfarm-content fxfarm-seeds';for(const p of plots){const c=p.crop&&FARM_CROPS[p.crop];body.append(button('open-plot','田垄 '+(p.i+1)+' · '+(c?c.name+' '+p.age+'/'+c.days:'空地'),{id:p.id}))}foot.append(button('next','收工，过一日'))}
+ const cropInk={rice:['稻','水稻'],wheat:['麦','小麦'],bokchoy:['菘','青菜'],cabbage:['甘蓝','包菜'],sweetPotato:['薯','红薯'],soybean:['菽','黄豆'],lotusRoot:['藕','莲藕'],teaLeaf:['茶','茶叶'],mushroom:['蕈','香菇']};
+ function renderUI(){if(!active)return;modal.dataset.kind=active.kind;const title=modal.querySelector('h2'),intro=modal.querySelector('.fxfarm-intro'),body=modal.querySelector('.fxfarm-content'),foot=modal.querySelector('.fxfarm-foot');body.replaceChildren();foot.replaceChildren();const c=clock(),seasonName=CH[seasonOf(c.season)]||'春';foot.append(node('span','',seasonName+' · '+(c.date||('第 '+c.day+' 日'))+' · 北京时间'));
+  if(active.kind==='plot'){const p=getPlot(active.id);title.textContent='田畦 '+(p.i+1);if(!p.crop){intro.textContent='依四时择种。播种后，点田畦润土；待自然换日与成熟，便可采收。';body.className='fxfarm-content fxfarm-seeds';for(const [k,c] of Object.entries(FARM_CROPS)){const n=inv()['seed-'+k]||0,b=button('plant',c.name,{crop:k}),[oldName,commonName]=cropInk[k]||[c.name,c.name],inSeason=c.season.includes(season()),availability=!inSeason?'候时':!n?'缺种':'可播';
+ b.replaceChildren(node('b','',oldName),node('small','fxfarm-common',commonName+' · 润土 '+c.days+' 日'),node('small','fxfarm-availability',c.season.map(s=>CH[s]).join('')+' · 种 '+n+' · '+availability));b.dataset.status=availability;b.setAttribute('aria-label',oldName+'，'+commonName+'，'+availability+'，种子'+n+'份');b.disabled=!inSeason||!n;body.append(b)}}else{const c=FARM_CROPS[p.crop];body.className='fxfarm-content';intro.textContent=(cropInk[p.crop]?.[0]||c.name)+' · '+c.name+' · 生长 '+p.age+' / '+c.days+' 日'+(p.watered?' · 已润土':' · 待润土');const meter=node('progress','');meter.max=c.days;meter.value=p.age;body.append(meter);if(p.age>=c.days)body.append(button('harvest','采收 · '+c.name));else if(!p.watered)body.append(button('water','润土 · 浇水'))}
+   foot.append(node('span','','按北京时间自然换日，明日继续。'))
+  }else if(active.kind==='animal'){const a=getAnimal(active.id);title.textContent=a.name;intro.textContent=labels[a.kind]+' · '+(a.fedDay>=day()?'饱腹':'等候添食')+' · 亲近 '+a.affection;body.className='fxfarm-content';body.append(button('feed',a.kind==='cat'?'投鱼 · 喂猫':'添谷 · 投食'),button('pet','轻抚'));if(a.kind!=='cat')body.append(button('eggs','拾卵 · 取蛋'));foot.append(node('span','','按北京时间自然换日。'))
+  }else {title.textContent='田园小册';intro.textContent='田垄可直接播种、浇水与采收。禽舍可添食、抚摸和拾蛋。';body.className='fxfarm-content fxfarm-seeds';for(const p of plots){const c=p.crop&&FARM_CROPS[p.crop];body.append(button('open-plot','田垄 '+(p.i+1)+' · '+(c?c.name+' '+p.age+'/'+c.days:'空地'),{id:p.id}))}foot.append(node('span','','按北京时间自然换日，明日继续。'))}
  }
  function open(kind,id){if(kind==='plot'&&!getPlot(id)||kind==='animal'&&!getAnimal(id))return false;lastFocus=document.activeElement;active={kind,id};modal.hidden=false;renderUI();modal.querySelector('[data-farm="close"]').focus({preventScroll:true});document.dispatchEvent(new CustomEvent('fuxue:farm',{detail:{open:true,kind,id}}));return true}
  function close(){if(!active)return false;active=null;modal.hidden=true;lastFocus?.isConnected&&lastFocus.focus?.({preventScroll:true});document.dispatchEvent(new CustomEvent('fuxue:farm',{detail:{open:false}}));return true}
@@ -241,11 +256,26 @@ export async function buildFarmAndPets(scene,options={}){
  }
  function validTarget(a,x,z){if(x<animalZone.minX||x>animalZone.maxX||z<animalZone.minZ||z>animalZone.maxZ)return false;if(Math.abs(x-coopX)<.82&&Math.abs(z-coopZ)<.68)return false;if(Math.hypot((x-pondX)*1.0,(z-pondZ)*1.3)<.82)return false;for(const b of creatures)if(b!==a&&Math.hypot(x-b.g.position.x,z-b.g.position.z)<.30)return false;return true}
  function choose(a){for(let j=0;j<12;j++){const x=animalZone.minX+Math.random()*(animalZone.maxX-animalZone.minX),z=animalZone.minZ+Math.random()*(animalZone.maxZ-animalZone.minZ);if(validTarget(a,x,z)){a.target.set(x,0,z);a.activity='walk';a.timer=6+Math.random()*9;return}}a.activity='idle';a.timer=2+Math.random()*3}
- function update(dt,camera,environment={}){if(disposed)return;environment=environment||{};dt=clamp(dt||.016,0,.10);elapsed+=dt;weather=environment.weather||environment.env?.weather||state().weather||weather;if(day()!==seenDay)syncDays();
+ function update(dt,camera,environment={}){
+  if(disposed)return;updateStats.frames++;environment=environment||{};const explicit=dt===0;dt=clamp(Number.isFinite(dt)?dt:.016,0,.175);elapsed+=dt;
+  weather=environment.weather||environment.env?.weather||weather;
+  // No inventory clone or calendar allocation every painted frame. User actions
+  // and actual midnight notifications still call syncDays immediately.
+  const now=performance.now();if(explicit||now-lastClockCheck>=900){lastClockCheck=now;updateStats.clockChecks++;const c=clock();if(c.day>seenDay)syncDays(c);}
+  if(dt===0)return;
   for(let i=droplets.length-1;i>=0;i--){const d=droplets[i];d.t-=dt;d.vy-=dt*1.7;d.o.position.y+=d.vy*dt;if(d.t<=0){root.remove(d.o);droplets.splice(i,1)}}
   for(const b of Object.values(bowls)){if(b.visible>0){b.visible-=dt;b.gr.visible=b.visible>0}}
-  for(const a of creatures){const g=a.g,p=g.position;a.timer-=dt;a.respond=Math.max(0,a.respond-dt);let dx=a.target.x-p.x,dz=a.target.z-p.z,dist=Math.hypot(dx,dz),walking=['walk','feed'].includes(a.activity)&&dist>.10;
-   if(walking){const angle=Math.atan2(dx,dz),diff=Math.atan2(Math.sin(angle-g.rotation.y),Math.cos(angle-g.rotation.y));g.rotation.y+=diff*Math.min(1,dt*4.5);const step=Math.min(dist,a.speed*dt*(a.activity==='feed'?1.32:1));const nx=p.x+dx/dist*step,nz=p.z+dz/dist*step;
+  const cam=camera?.position;
+  for(const a of creatures){
+   const g=a.g,p=g.position,d2=cam?(p.x-cam.x)**2+(p.z-cam.z)**2:0,lod=d2<12**2?'near':d2<24**2?'middle':'far';
+   const interval=lod==='near'?1/34:lod==='middle'?1/9:1/2.8;a.accum+=dt;
+   if(a.lod!==lod){a.lod=lod;a.accum=Math.max(a.accum,interval);if(a.mesh){a.mesh.castShadow=lod==='near';if(lod==='far'&&a.mesh.morphTargetInfluences)a.mesh.morphTargetInfluences.fill(0);}}
+   if(a.accum<interval){if(lod!=='near')updateStats.farSkips++;continue;}
+   // Far pets continue making choices and walking at a lower simulation cadence.
+   // The ≤.40s step limits physical movement to less than a body length.
+   const stepDt=Math.min(.40,a.accum);a.accum=0;updateStats.animalSteps++;
+   a.timer-=stepDt;a.respond=Math.max(0,a.respond-stepDt);let dx=a.target.x-p.x,dz=a.target.z-p.z,dist=Math.hypot(dx,dz),walking=(a.activity==='walk'||a.activity==='feed')&&dist>.10;
+   if(walking){const angle=Math.atan2(dx,dz),diff=Math.atan2(Math.sin(angle-g.rotation.y),Math.cos(angle-g.rotation.y));g.rotation.y+=diff*Math.min(1,stepDt*4.5);const step=Math.min(dist,a.speed*stepDt*(a.activity==='feed'?1.32:1));const nx=p.x+dx/dist*step,nz=p.z+dz/dist*step;
     if(validTarget(a,nx,nz)){p.x=clamp(nx,animalZone.minX,animalZone.maxX);p.z=clamp(nz,animalZone.minZ,animalZone.maxZ)}else{walking=false;a.timer=0}
    }
    if(a.activity==='walk'&&(!walking||a.timer<0)){a.activity='idle';a.timer=1.5+Math.random()*3.2}
@@ -253,9 +283,10 @@ export async function buildFarmAndPets(scene,options={}){
    else if(a.activity==='pet'&&a.timer<0){a.activity='idle';a.timer=1.2}
    else if(a.activity==='idle'&&a.timer<0)choose(a);
    p.y=heightAt(p.x,p.z)+(walking?Math.abs(Math.sin(elapsed*TAU*2+a.phase))*.007:0);
-   if(a.activity==='pet'&&camera){const angle=Math.atan2(camera.position.x-p.x,camera.position.z-p.z);g.rotation.y+=Math.atan2(Math.sin(angle-g.rotation.y),Math.cos(angle-g.rotation.y))*Math.min(1,dt*3)}
-   if(a.mesh?.morphTargetInfluences){const inf=a.mesh.morphTargetInfluences,w=walking?Math.sin(elapsed*TAU*2+a.phase):0;inf[0]=Math.max(0,w);inf[1]=Math.max(0,-w);inf[2]=!walking&&a.activity==='feed'?(.28+.72*Math.abs(Math.sin(elapsed*3.3+a.phase))):!walking&&a.kind!=='cat'?Math.max(0,Math.sin(elapsed*.92+a.phase-.7))*.42:0;inf[3]=a.respond>0?Math.max(0,Math.sin(a.respond*1.3))*.8:.2*(.5+.5*Math.sin(elapsed*1.28+a.phase))}
+   if(a.activity==='pet'&&camera){const angle=Math.atan2(camera.position.x-p.x,camera.position.z-p.z);g.rotation.y+=Math.atan2(Math.sin(angle-g.rotation.y),Math.cos(angle-g.rotation.y))*Math.min(1,stepDt*3)}
+   if(lod!=='far'&&a.mesh?.morphTargetInfluences){updateStats.morphSteps++;const inf=a.mesh.morphTargetInfluences,w=walking?Math.sin(elapsed*TAU*2+a.phase):0;inf[0]=Math.max(0,w);inf[1]=Math.max(0,-w);inf[2]=!walking&&a.activity==='feed'?(.28+.72*Math.abs(Math.sin(elapsed*3.3+a.phase))):!walking&&a.kind!=='cat'?Math.max(0,Math.sin(elapsed*.92+a.phase-.7))*.42:0;inf[3]=a.respond>0?Math.max(0,Math.sin(a.respond*1.3))*.8:.2*(.5+.5*Math.sin(elapsed*1.28+a.phase))}
+   g.updateMatrix();
   }
  }
- return {group:root,colliders,stations,assetErrors,interact,update,getState:()=>({day:day(),season:season(),plots:snapshot().plots,animals:snapshot().animals,nest:creatures.reduce((n,a)=>n+a.eggs,0),inventory:{...inv()},assetErrors:[...assetErrors],open:active?.kind||null}),getSnapshot:snapshot,loadSnapshot,plant,water:waterPlot,harvest,feed,pet,collectEggs,advanceDay:advance,open:(id='farm')=>getPlot(id)?open('plot',id):getAnimal(id)?open('animal',id):open('overview',id),close,isOpen:()=>!!active,dispose(){if(disposed)return;disposed=true;save();close();window.removeEventListener('keydown',key,true);modal.remove();scene.remove(root);for(const m of materials)m.dispose();for(const g of geometries)g.dispose();for(const t of [soilMap,leafMap,woodMap,shadowMap])t.dispose();for(const m of Object.values(models)){m.g.dispose();m.material.dispose();for(const t of m.textures)t.dispose()}}}
+ return {group:root,colliders,stations,assetErrors,interact,update,getUpdateDiagnostics:()=>({...updateStats}),getState:()=>({day:day(),season:season(),plots:snapshot().plots,animals:snapshot().animals,nest:creatures.reduce((n,a)=>n+a.eggs,0),inventory:{...inv()},assetErrors:[...assetErrors],open:active?.kind||null}),getSnapshot:snapshot,loadSnapshot,plant,water:waterPlot,harvest,feed,pet,collectEggs,advanceDay:advance,open:(id='farm')=>getPlot(id)?open('plot',id):getAnimal(id)?open('animal',id):open('overview',id),close,isOpen:()=>!!active,dispose(){if(disposed)return;disposed=true;save();close();window.removeEventListener('keydown',key,true);modal.remove();scene.remove(root);for(const m of materials)m.dispose();for(const g of geometries)g.dispose();for(const t of [soilMap,leafMap,woodMap,shadowMap])t.dispose();for(const m of Object.values(models)){m.g.dispose();m.material.dispose();for(const t of m.textures)t.dispose()}}}
 }

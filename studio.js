@@ -1,3 +1,4 @@
+import {beijingTime} from './beijing.js?v=4';
 // 拂雪 · 四时与四艺。UI controls only; world, audio and each activity have independent owners.
 const weatherLabels={clear:'晴',cloudy:'阴',rain:'雨',snow:'雪',fog:'雾'};
 const seasonLabels={spring:'春',summer:'夏',autumn:'秋',winter:'冬'};
@@ -12,30 +13,68 @@ fmt=hour=>{const m=Math.round(hour*60)%1440;return String(Math.floor(m/60)).padS
 const parseObj=key=>{try{return JSON.parse(localStorage.getItem(key))||{}}catch{return{}}};
 const saveObj=(key,val)=>{try{localStorage.setItem(key,JSON.stringify(val))}catch{}};
 export function createStudio({get,openPanel,closePanel,visit,notify,canImmerse}){
- const old=parseObj('fuxue.season.v2'),oldAudio=parseObj('fuxue.sound.v2');
- const env={nightMode:old.nightMode==='candle'?'candle':'lamps',hour:Number.isFinite(old.hour)?clamp(old.hour,0,23.99):17.8,weather:weatherLabels[old.weather]?old.weather:'clear',season:seasonLabels[old.season]?old.season:'autumn'};
+ const prior=parseObj('fuxue.season.v2'),old=parseObj('fuxue.season.v4'),oldAudio=parseObj('fuxue.sound.v2');
+ let clockMode=old.mode==='manual'?'manual':'live';
+ const civil=beijingTime();
+ // Existing V3 manually chosen lighting is kept as a reusable preview, not lost on migration.
+ let manual={hour:Number.isFinite(old.manual?.hour)?clamp(old.manual.hour,0,23.99):Number.isFinite(prior.hour)?clamp(prior.hour,0,23.99):civil.hour,season:seasonLabels[old.manual?.season]?old.manual.season:seasonLabels[prior.season]?prior.season:civil.season};
+ const env={nightMode:(old.nightMode??prior.nightMode)==='candle'?'candle':'lamps',hour:clockMode==='manual'?manual.hour:civil.hour,weather:weatherLabels[old.weather??prior.weather]?old.weather??prior.weather:'clear',season:clockMode==='manual'?manual.season:civil.season};
+ const saveEnvironment=()=>saveObj('fuxue.season.v4',{mode:clockMode,manual:{...manual},weather:env.weather,nightMode:env.nightMode});
  const audioState={ambience:oldAudio.ambience===true,muted:oldAudio.muted===true,volume:Number.isFinite(oldAudio.volume)?clamp(oldAudio.volume,0,1):.58};
- let immersive=false,envRaf=0,persistTimer=0,holdTimer=0,soundStarted=false;
+ let immersive=false,envRaf=0,envTimer=0,persistTimer=0,holdTimer=0,soundStarted=false,appliedKey='',environmentReady=false;
+ const environmentStats={requests:0,applied:0,lastMs:0,totalMs:0};
  const touchPoints=new Map();
- function applyEnvironment(){
-   const {engine,room,sound,arts}=get(),v={...env};
-   const active=engine?.setEnvironment?.(v)||v;room?.userData?.setEnvironment?.(active);sound?.setEnvironment?.(active);arts?.setLampIntensity?.(Number.isFinite(active.lampOn)?active.lampOn:0);engine?.invalidate?.(true);
+ function applyEnvironment(force=false){
+   clearTimeout(envTimer);envTimer=0;envRaf=0;
+   if(!environmentReady&&!force)return;
+   const {engine,room,sound,arts}=get(),v={...env},key=JSON.stringify(v);
+   if(!engine)return;if(!force&&key===appliedKey){if(el('env-pending'))el('env-pending').hidden=true;return;}
+   const start=performance.now();appliedKey=key;
+   const active=engine.setEnvironment?.(v)||v;
+   room?.userData?.setEnvironment?.(active);sound?.setEnvironment?.(active);arts?.setLampIntensity?.(Number.isFinite(active.lampOn)?active.lampOn:0);
+   engine.invalidate?.(true);
    document.dispatchEvent(new CustomEvent('fuxue:environment',{detail:{...active}}));
+   environmentStats.applied++;environmentStats.lastMs=performance.now()-start;environmentStats.totalMs+=environmentStats.lastMs;
+   if(el('env-pending'))el('env-pending').hidden=true;
+ }
+ function queueEnvironment(immediate=false){
+   clearTimeout(envTimer);if(envRaf){cancelAnimationFrame(envRaf);envRaf=0;}
+   // Dragging a dial/typing time shows its label immediately but expensive weather/lighting changes
+   // are committed once the hand pauses. A release/change event commits the final value.
+   if(!environmentReady)return;
+   const request=()=>{envTimer=0;envRaf=requestAnimationFrame(()=>{envRaf=0;applyEnvironment()});};
+   if(immediate)request();else envTimer=setTimeout(request,160);
  }
  function setEnvironment(patch,persist=true){
+   environmentStats.requests++;
    if(['candle','lamps'].includes(patch.nightMode))env.nightMode=patch.nightMode;
    if(Number.isFinite(patch.hour)) env.hour=clamp(patch.hour,0,23+59/60);
    if(Object.hasOwn(weatherLabels,patch.weather))env.weather=patch.weather;
    if(Object.hasOwn(seasonLabels,patch.season))env.season=patch.season;
-   if(!envRaf)envRaf=requestAnimationFrame(()=>{envRaf=0;applyEnvironment()});
-   if(persist){clearTimeout(persistTimer);persistTimer=setTimeout(()=>saveObj('fuxue.season.v2',env),180);}
-   updateEnvironmentUI();
+   const different=JSON.stringify(env)!==appliedKey;if(different){if(el('env-pending'))el('env-pending').hidden=false;queueEnvironment(!persist)}
+   if(persist){if(Number.isFinite(patch.hour)||Object.hasOwn(seasonLabels,patch.season)){clockMode='manual';manual={hour:env.hour,season:env.season}}clearTimeout(persistTimer);persistTimer=setTimeout(saveEnvironment,260);}
+   updateEnvironmentUI();return {...env};
  }
+ function setClockMode(mode){
+   if(!['manual','live'].includes(mode))return;
+   if(clockMode==='manual')manual={hour:env.hour,season:env.season};clockMode=mode;
+   const t=beijingTime();setEnvironment(mode==='manual'?manual:{hour:t.hour,season:t.season},false);saveEnvironment();updateEnvironmentUI();
+ }
+ let clockTimer=0;
+ function tickClock(){clearTimeout(clockTimer);if(document.hidden)return;const t=beijingTime();get().life?.syncCalendar?.();if(clockMode==='live'&&(env.hour!==t.hour||env.season!==t.season))setEnvironment({hour:t.hour,season:t.season},false);
+   // Aligned civil minute; does not touch shaders or persistence every frame.
+   clockTimer=setTimeout(tickClock,60000-Date.now()%60000+30);
+ }
+ window.addEventListener('pagehide',()=>{clearTimeout(clockTimer);clearTimeout(persistTimer);saveEnvironment()},{passive:true});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(clockTimer)}else if(environmentReady)tickClock()},{passive:true});
+ window.addEventListener('pageshow',()=>{if(environmentReady)tickClock()},{passive:true});
  function updateEnvironmentUI(){
    const t=el('env-time'),s=el('env-clock'),out=el('env-summary');
    if(t&&document.activeElement!==t)t.value=fmt(env.hour);
    if(s&&document.activeElement!==s)s.value=String(Math.round(env.hour*60));
    if(out)out.textContent=seasonLabels[env.season]+' · '+weatherLabels[env.weather]+' · '+fmt(env.hour);
+   const dt=el('clock-mode-copy');if(dt)dt.textContent=clockMode==='live'?'此刻北京时间 · '+beijingTime().date+'。小时、季节随自然时光。':'手动时令已保留；只改光景，农作与酒坛仍按北京自然日。';
+   for(const b of document.querySelectorAll('[data-clock-mode]'))b.setAttribute('aria-pressed',String(b.dataset.clockMode===clockMode));
    for(const b of document.querySelectorAll('[data-env-nightmode]'))b.setAttribute('aria-pressed',String(b.dataset.envNightmode===env.nightMode));
    for(const key of ['weather','season'])document.querySelectorAll('[data-env-'+key+']').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset[key==='weather'?'envWeather':'envSeason']===env[key])));
  }
@@ -55,15 +94,17 @@ export function createStudio({get,openPanel,closePanel,visit,notify,canImmerse})
  }
  const segments=(key,labels)=>Object.entries(labels).map(([v,s])=>'<button type="button" data-env-'+key+'="'+v+'" aria-pressed="false">'+s+'</button>').join('');
  function environmentPanel(){
-   openPanel('environment','四时调景','<p class="env-intro"><span>窗外此刻</span><output id="env-summary"></output></p><div class="control-block"><label for="env-clock">时辰</label><div class="clock-row"><input type="range" id="env-clock" min="0" max="1439" step="1" aria-label="一日时辰"><input type="time" step="60" id="env-time" aria-label="准确时间"></div></div><fieldset class="control-block"><legend>天气</legend><div class="weather-pills">'+segments('weather',weatherLabels)+'</div></fieldset><fieldset class="control-block"><legend>季节</legend><div class="weather-pills">'+segments('season',seasonLabels)+'</div></fieldset><fieldset class="control-block"><legend>夜里</legend><div class="weather-pills"><button data-env-nightmode="candle">持烛夜游</button><button data-env-nightmode="lamps">室内点灯</button></div></fieldset><div class="control-block sounds"><div class="sound-title">庭院声音</div><p>流水与鸟鸣随时令、天气改变。声音仅在你启用后播放。</p><div class="sound-actions"><button type="button" id="ambience-on" class="action-button"></button><button type="button" id="sound-mute" class="action-button"></button></div><label for="sound-volume">总音量 <output id="sound-volume-value"></output></label><input type="range" id="sound-volume" min="0" max="100" step="1"></div>',body=>{
-    el('env-clock').oninput=e=>setEnvironment({hour:Number(e.target.value)/60});
+   openPanel('environment','四时调景','<fieldset class="control-block"><legend>时光</legend><div class="weather-pills"><button data-clock-mode="live">北京时间</button><button data-clock-mode="manual">手动调景</button></div><p id="clock-mode-copy" class="muted"></p></fieldset><p class="env-intro"><span>窗外此刻</span><output id="env-summary"></output></p><p id="env-pending" class="env-pending" aria-live="polite" hidden>松手即换景</p><div class="control-block"><label for="env-clock">时辰</label><div class="clock-row"><input type="range" id="env-clock" min="0" max="1439" step="1" aria-label="一日时辰"><input type="time" step="60" id="env-time" aria-label="准确时间"></div></div><fieldset class="control-block"><legend>天气</legend><div class="weather-pills">'+segments('weather',weatherLabels)+'</div></fieldset><fieldset class="control-block"><legend>季节</legend><div class="weather-pills">'+segments('season',seasonLabels)+'</div></fieldset><fieldset class="control-block"><legend>夜里</legend><div class="weather-pills"><button data-env-nightmode="candle">持烛夜游</button><button data-env-nightmode="lamps">室内点灯</button></div></fieldset><div class="control-block sounds"><div class="sound-title">庭院声音</div><p>流水与鸟鸣随时令、天气改变。声音仅在你启用后播放。</p><div class="sound-actions"><button type="button" id="ambience-on" class="action-button"></button><button type="button" id="sound-mute" class="action-button"></button></div><label for="sound-volume">总音量 <output id="sound-volume-value"></output></label><input type="range" id="sound-volume" min="0" max="100" step="1"></div>',body=>{
+    body.querySelectorAll('[data-clock-mode]').forEach(b=>b.onclick=()=>setClockMode(b.dataset.clockMode));
+    el('env-clock').oninput=e=>setEnvironment({hour:Number(e.target.value)/60});el('env-clock').onchange=()=>queueEnvironment(true);
     el('env-time').oninput=e=>{const [h,m]=e.target.value.split(':').map(Number);if(Number.isFinite(h)&&Number.isFinite(m))setEnvironment({hour:h+m/60});};
+    el('env-time').onchange=()=>queueEnvironment(true);
     for(const k of ['weather','season'])body.querySelectorAll('[data-env-'+k+']').forEach(b=>b.onclick=()=>setEnvironment({[k]:b.getAttribute('data-env-'+k)}));
     body.querySelectorAll('[data-env-nightmode]').forEach(b=>b.onclick=()=>setEnvironment({nightMode:b.dataset.envNightmode}));
     el('ambience-on').onclick=()=>setAmbience(!audioState.ambience);
     el('sound-mute').onclick=()=>{audioState.muted=!audioState.muted;audioLevels()};
     el('sound-volume').oninput=e=>{audioState.volume=Number(e.target.value)/100;audioLevels()};
-    updateEnvironmentUI();updateAudioUI();
+    if(el('env-pending'))el('env-pending').hidden=JSON.stringify(env)===appliedKey;updateEnvironmentUI();updateAudioUI();
    });
  }
  function openArt(id){
@@ -95,9 +136,9 @@ export function createStudio({get,openPanel,closePanel,visit,notify,canImmerse})
  for(const ev of ['pointerdown','pointermove','pointerup','pointercancel'])window.addEventListener(ev,recoverTouch,{capture:true,passive:false});
  window.addEventListener('keydown',e=>{if(immersive&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();setImmersive(false)}},true);
  function ready(){
-   el('arts').onclick=artsPanel;el('environment').onclick=environmentPanel;el('immerse').onclick=immersivePanel;applyEnvironment();audioLevels();
+   el('arts').onclick=artsPanel;el('environment').onclick=environmentPanel;el('immerse').onclick=immersivePanel;environmentReady=true;applyEnvironment(true);audioLevels();tickClock();
    // Restored sound still requires a user's gesture on iPadOS. Never autoplay unrequested sound.
    if(audioState.ambience){const restore=()=>{window.removeEventListener('pointerdown',restore,true);window.removeEventListener('keydown',restore,true);if(audioState.ambience&&!soundStarted)setAmbience(true,false)};window.addEventListener('pointerdown',restore,true);window.addEventListener('keydown',restore,true);}
  }
- return {ready,environmentPanel,artsPanel,openArt,immersivePanel,setImmersive,setEnvironment,getEnvironment:()=>({...env}),getAudioState:()=>({...audioState}),isImmersive:()=>immersive};
+ return {ready,environmentPanel,artsPanel,openArt,immersivePanel,setImmersive,setEnvironment,getEnvironment:()=>({...env}),getClockMode:()=>clockMode,setClockMode,getEnvironmentDiagnostics:()=>({...environmentStats,pending:!!envTimer||!!envRaf,applied:environmentStats.applied}),getAudioState:()=>({...audioState}),isImmersive:()=>immersive};
 }

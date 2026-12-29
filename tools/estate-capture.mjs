@@ -23,7 +23,7 @@ try{
  const W=+(process.env.WIDTH||760),H=+(process.env.HEIGHT||520),q=process.env.QUALITY||'high';
  p=await browser.newPage({viewport:{width:W,height:H},isMobile:true,hasTouch:true,reducedMotion:'reduce',deviceScaleFactor:1});p.setDefaultTimeout(180000);await p.addInitScript(v=>localStorage.setItem('fuxue.quality',v),q);cdp=await p.context().newCDPSession(p);p.on('pageerror',e=>findings.errors.push(e.message));p.on('response',r=>{if(r.status()>=400)findings.http.push([r.status(),r.url()])});
  await boot();await p.waitForTimeout(650);
- await p.evaluate(()=>__fuxue.studio.setImmersive(true));
+ await p.evaluate(()=>{__fuxue.studio.setClockMode?.('manual');__fuxue.studio.setImmersive(true)});
  const configs=[
   {id:'tea-desk-dusk',key:'studySide',season:'autumn',hour:17.4,nightMode:'lamps',group:'dev'},
   {id:'tea-desk-day',key:'studySide',season:'autumn',hour:16.13,group:'dev'},

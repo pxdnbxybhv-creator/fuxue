@@ -50,3 +50,7 @@ body .fxb-root,body .fxq-dialog,body .fxa-chamber,body .fxa-chamber button{font-
 .day-stamp{font-size:1rem;letter-spacing:.08em;border-bottom:1px solid #a18b6c55;padding-bottom:1em}.pantry-list{display:flex;flex-wrap:wrap;gap:.45rem .7rem;font-size:.84rem;line-height:1.75}.pantry-list span{border-bottom:1px dotted #a18b6c77}.diary-lines{padding-left:1.4rem;font-size:.88rem;line-height:1.8}#room-tray .dock{flex-wrap:wrap}
 
 #candle-tools{position:fixed;z-index:12;bottom:max(22px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#e9dfca;color:#393325;border-block:1px solid #8a7859;display:flex;align-items:center;gap:.55rem;padding:.4rem .75rem;box-shadow:0 3px 17px #17120c44}#candle-tools[hidden],.is-immersive #candle-tools,.reader-open #candle-tools{display:none!important}#candle-tools b{font-size:.8rem;white-space:nowrap}#candle-tools button{font:inherit;background:transparent;color:inherit;border:0;border-left:1px solid #a79b83;padding:.45rem .65rem;white-space:nowrap}
+
+.env-pending{font-size:.73rem;color:#806044;margin:-.5rem 0 .25rem;letter-spacing:.08em}.env-pending[hidden]{display:none}
+
+#adaptive-quality[aria-pressed=true]::after{content:'开';font-size:.84rem;color:#7d4a34;font-weight:600}#adaptive-quality[aria-pressed=false]::after{content:'关';font-size:.84rem;color:#74685a}#quality-summary{font-size:.78rem;line-height:1.55}

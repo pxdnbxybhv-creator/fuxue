@@ -67,17 +67,89 @@ export function createPlacement({scene,engine,books,tea,arts,notify=()=>{},onIns
  const edge=new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.5,.0008,-.5),new THREE.Vector3(.5,.0008,-.5),new THREE.Vector3(.5,.0008,.5),new THREE.Vector3(-.5,.0008,.5)]),edgeM);ghost.add(face,edge);
  const hud=document.createElement('aside');hud.className='fxp-held';hud.hidden=true;hud.setAttribute('aria-label','当前拿取器物');hud.innerHTML='<div><b class="fxp-name"></b><small class="fxp-hint">点选空处放下</small></div><button data-placement="inspect">赏鉴</button><button data-placement="rotate" aria-label="转向四十五度">转向</button><button data-placement="cancel">放回</button>';document.body.append(hud);
  const bbar=document.querySelector('.fxb-bar'),bookRotate=document.createElement('button');bookRotate.type='button';bookRotate.className='fxp-bookrotate';bookRotate.dataset.placement='rotate';bookRotate.setAttribute('aria-label','书本转向四十五度');bookRotate.textContent='转向';bookRotate.hidden=true;bbar?.append(bookRotate);
- let held=null,target=null,pointer=null,lastAim=0,lastHud='',lastCamera=new THREE.Vector3(Infinity,0,0),lastRotation=new THREE.Quaternion(),disposed=false;
+ let held=null,target=null,pointer=null,lastAim=0,lastBookSync=0,lastHud='',lastCamera=new THREE.Vector3(Infinity,0,0),lastRotation=new THREE.Quaternion(),disposed=false;
  const ray=new THREE.Raycaster(),ndc=new THREE.Vector2(),plane=new THREE.Plane(UP,0),hitP=new THREE.Vector3(),aimLocal=new THREE.Vector3(),holdPos=new THREE.Vector3(),holdQ=new THREE.Quaternion(),pickMesh=[];
+ // V4: a finite, local occlusion ray. Never raycast all 80k plant instances when placing
+ // a book on an interior table. Bounding tests are conservative; exact mesh triangles
+ // still decide both previews and the committed placement.
+ const occCache=new Map(),instCache=new WeakMap(),rayHits=[],instanceHits=[];
+ const localInv=new THREE.Matrix4(),instanceMat=new THREE.Matrix4(),probeMesh=new THREE.Mesh();
+ const segEnd=new THREE.Vector3(),segA=new THREE.Vector3(),segB=new THREE.Vector3(),aabbHit=new THREE.Vector3();
+ let occList=[],lastOccBuild=-Infinity,lastSceneChildren=-1;
+ const diagnostics={cacheBuilds:0,scannedMeshes:0,checks:0,ordinaryCandidates:0,instanceCandidates:0,instancesBroadphase:0,rayMs:0,lastOrdinary:0,lastInstances:0,lastScanned:0};
+ function visibleNow(o){let q=o;for(;q&&q!==scene;q=q.parent)if(!q.visible)return false;return q===scene;}
+ function opaqueNow(o){if(!o?.isMesh||o===face||o.userData.ignorePick||o.userData.pickThrough||!visibleNow(o))return false;if(held?.type==='tea'&&ancestor(o,held.item.object))return false;const m=o.material;return !(Array.isArray(m)?m.every(v=>v.transparent):m?.transparent)}
+ function instanceBounds(o){
+   const g=o.geometry,version=o.instanceMatrix.version,count=o.count,old=instCache.get(o);
+   if(old&&old.version===version&&old.count===count&&old.geometry===g)return old;
+   if(!g.boundingSphere)g.computeBoundingSphere();
+   const base=g.boundingSphere;if(!base||!Number.isFinite(base.radius))return null;
+   const a=o.instanceMatrix.array,centers=new Float32Array(count*4),box=new THREE.Box3();
+   const cx=base.center.x,cy=base.center.y,cz=base.center.z,rr=(base.radius+.025)**2;
+   let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
+   for(let i=0,m=0;i<count;i++,m+=16){
+     const x=a[m]*cx+a[m+4]*cy+a[m+8]*cz+a[m+12],y=a[m+1]*cx+a[m+5]*cy+a[m+9]*cz+a[m+13],z=a[m+2]*cx+a[m+6]*cy+a[m+10]*cz+a[m+14];
+     const s0=a[m]*a[m]+a[m+1]*a[m+1]+a[m+2]*a[m+2],s1=a[m+4]*a[m+4]+a[m+5]*a[m+5]+a[m+6]*a[m+6],s2=a[m+8]*a[m+8]+a[m+9]*a[m+9]+a[m+10]*a[m+10];
+     const q=rr*Math.max(s0,s1,s2),r=Math.sqrt(q),j=i*4;
+     centers[j]=x;centers[j+1]=y;centers[j+2]=z;centers[j+3]=q;
+     minX=Math.min(minX,x-r);minY=Math.min(minY,y-r);minZ=Math.min(minZ,z-r);maxX=Math.max(maxX,x+r);maxY=Math.max(maxY,y+r);maxZ=Math.max(maxZ,z+r);
+   }box.min.set(minX,minY,minZ);box.max.set(maxX,maxY,maxZ);
+   const result={version,count,geometry:g,centers,box};instCache.set(o,result);return result;
+ }
+ function updateOccBound(r){
+   const o=r.o,g=o.geometry;if(!g)return false;
+   // Candidate objects already have renderer-updated world matrices. For committed
+   // picks, the caller refreshes only nearby/currently visible objects if needed.
+   if(o.isInstancedMesh){
+     const inf=instanceBounds(o);if(!inf||inf.box.isEmpty())return false;
+     r.inst=inf;r.box.copy(inf.box).applyMatrix4(o.matrixWorld);
+   }else{
+     if(!g.boundingBox)g.computeBoundingBox();
+     if(!g.boundingBox||g.boundingBox.isEmpty())return false;
+     r.inst=null;r.box.copy(g.boundingBox).applyMatrix4(o.matrixWorld).expandByScalar(o.morphTargetInfluences?.length ? .03 : .006);
+   }return true;
+ }
+ function refreshOccluders(now,force=false){
+   if(!force&&now-lastOccBuild<1200&&scene.children.length===lastSceneChildren)return;
+   lastOccBuild=now;lastSceneChildren=scene.children.length;const next=[];
+   scene.traverseVisible(o=>{
+     if(!o.isMesh||o===face||o.userData.pickThrough)return;
+     const m=o.material;if(Array.isArray(m)?m.every(v=>v.transparent):m?.transparent)return;
+     let r=occCache.get(o);if(!r){r={o,box:new THREE.Box3(),inst:null};occCache.set(o,r);}
+     // No full-scene forced updateMatrixWorld: update the object's path only while
+     // building the low-frequency cache. Renderer handles geometry in normal frames.
+     if(force)o.updateWorldMatrix?.(true,false);
+     if(updateOccBound(r))next.push(r);
+   });
+   // Drop references to removed crop batches; meshes reused elsewhere remain cached.
+   if(occCache.size>next.length*1.6+24){const live=new Set(next.map(r=>r.o));for(const o of occCache.keys())if(!live.has(o))occCache.delete(o);}
+   occList=next;diagnostics.cacheBuilds++;diagnostics.scannedMeshes+=next.length;diagnostics.lastScanned=next.length;
+ }
+ function segmentHitsBox(box,far2){if(box.containsPoint(ray.ray.origin))return true;const p=ray.ray.intersectBox(box,aabbHit);return !!p&&p.distanceToSquared(ray.ray.origin)<=far2;}
+ function exactInstances(r,maxDist){
+   const o=r.o,inf=r.inst;if(!inf||!o.layers.test(ray.layers))return 0;
+   localInv.copy(o.matrixWorld).invert();ray.ray.at(maxDist,segEnd);segA.copy(ray.ray.origin).applyMatrix4(localInv);segB.copy(segEnd).applyMatrix4(localInv);
+   const dx=segB.x-segA.x,dy=segB.y-segA.y,dz=segB.z-segA.z,len2=dx*dx+dy*dy+dz*dz;if(len2<1e-9)return 0;
+   const a=inf.centers,m=o.instanceMatrix.array;let candidates=0;diagnostics.instancesBroadphase+=inf.count;
+   probeMesh.geometry=o.geometry;probeMesh.material=o.material;
+   for(let i=0,j=0;i<inf.count;i++,j+=4){
+     const x=a[j]-segA.x,y=a[j+1]-segA.y,z=a[j+2]-segA.z,q=Math.max(0,Math.min(1,(x*dx+y*dy+z*dz)/len2));
+     const ax=x-q*dx,ay=y-q*dy,az=z-q*dz;
+     if(ax*ax+ay*ay+az*az>a[j+3])continue;
+     instanceMat.fromArray(m,i*16);probeMesh.matrixWorld.multiplyMatrices(o.matrixWorld,instanceMat);
+     probeMesh.raycast(ray,instanceHits);candidates++;
+   }return candidates;
+ }
+
  function wake(shadow=false){engine.invalidate?.(shadow)}
  function persistTea(){scene.updateMatrixWorld(true);const d={};for(const t of teaItems){const o=t.object;if(held?.type==='tea'&&t.id===held.id)continue;
    if(t!==tray&&o.parent===tray?.object)d[t.id]={parent:'tray',position:o.position.toArray(),quaternion:o.quaternion.toArray()};
    else d[t.id]={parent:'world',position:o.getWorldPosition(new THREE.Vector3()).toArray(),quaternion:o.getWorldQuaternion(new THREE.Quaternion()).toArray()}}store.set(d)}
  function ignored(root,value,record=[]){root.traverse(o=>{if(!o.isMesh)return;if(value){record.push([o,o.userData.ignorePick]);o.userData.ignorePick=true}});return record}
  function restoreIgnored(list){for(const [o,v] of list||[])if(v===undefined)delete o.userData.ignorePick;else o.userData.ignorePick=v}
- function clear(){held=null;target=null;ghost.visible=false;hud.hidden=true;bookRotate.hidden=true;lastHud='';wake()}
+ function clear(){held=null;engine.setHoverEnabled?.(true);target=null;ghost.visible=false;hud.hidden=true;bookRotate.hidden=true;lastHud='';wake()}
  function setHint(text){if(text!==lastHud){lastHud=text;hud.querySelector('.fxp-hint').textContent=text;if(held?.type==='book'&&bbar)bbar.title=text}}
- function showUI(){const h=held;hud.hidden=!h||h.type!=='tea';bookRotate.hidden=!h||h.type!=='book';if(h?.type==='tea')hud.querySelector('.fxp-name').textContent=h.item.label;setHint('点选空处放下 · E 对准放置')}
+ function showUI(){const h=held;engine.setHoverEnabled?.(!h);hud.hidden=!h||h.type!=='tea';bookRotate.hidden=!h||h.type!=='book';if(h?.type==='tea')hud.querySelector('.fxp-name').textContent=h.item.label;setHint('点选空处放下 · E 对准放置')}
  function carryBook(id){if(!id)return;if(held?.type==='book'&&held.id===id)return;if(held?.type==='tea')cancel();held={type:'book',id,yaw:0,item:{id,type:'book',label:books.available?.find(x=>x.id===id)?.title||'书本'}};target=null;showUI();wake(true)}
  function syncBook(){const s=books?.getState?.();if(s?.mode==='hand'&&s.id){carryBook(s.id)}else if(held?.type==='book')clear()}
  function bookEvent(){syncBook()}
@@ -119,21 +191,40 @@ export function createPlacement({scene,engine,books,tea,arts,notify=()=>{},onIns
  }
  function rayAt(x,y){const r=canvas?.getBoundingClientRect();if(!r?.width||!r.height)return false;if(!finite(x)||!finite(y)){x=r.left+r.width/2;y=r.top+r.height/2}
   ndc.set((x-r.left)/r.width*2-1,-(y-r.top)/r.height*2+1);cam.updateMatrixWorld(true);ray.setFromCamera(ndc,cam);ray.near=.035;ray.far=5;return true}
- function firstOpaque(){
-  pickMesh.length=0;scene.traverseVisible(o=>{if(!o.isMesh||o===face||o.userData.ignorePick||o.userData.pickThrough)return;if(held?.type==='tea'&&ancestor(o,held.item.object))return;
-   const m=o.material;if(Array.isArray(m)?m.every(v=>v.transparent):m?.transparent) return;
-   pickMesh.push(o)});
-  // Do not hit transparent shadows, sky or the temporary projection.
-  return ray.intersectObjects(pickMesh,false).find(x=>x.distance>.035)||null
+ function firstOpaque(maxDist=5,exact=false){
+  const started=performance.now();diagnostics.checks++;
+  const far=Math.min(5,maxDist+.025),far2=far*far;
+  refreshOccluders(started,exact);
+  pickMesh.length=0;rayHits.length=0;instanceHits.length=0;let instances=0;
+  const oldFar=ray.far;ray.far=far;
+  for(const r of occList){
+    const o=r.o;if(!opaqueNow(o))continue;
+    // Movable props can change while the broader cache is warm. Refit only their
+    // bounding boxes; static world and large instance clouds need no recompute.
+    if(r.inst&&(r.inst.version!==o.instanceMatrix.version||r.inst.count!==o.count))updateOccBound(r);
+    if(!segmentHitsBox(r.box,far2))continue;
+    if(r.inst)instances+=exactInstances(r,far);
+    else if(o.layers.test(ray.layers))pickMesh.push(o);
+  }
+  if(pickMesh.length)ray.intersectObjects(pickMesh,false,rayHits);
+  let nearest=null;for(const hits of [rayHits,instanceHits])for(const h of hits)if(h.distance>.035&&(!nearest||h.distance<nearest.distance))nearest=h;
+  ray.far=oldFar;diagnostics.ordinaryCandidates+=pickMesh.length;diagnostics.instanceCandidates+=instances;diagnostics.lastOrdinary=pickMesh.length;diagnostics.lastInstances=instances;diagnostics.rayMs+=performance.now()-started;
+  return nearest;
  }
- function find(x,y,occlusion=true){if(!held||!rayAt(x,y)||ray.ray.direction.y>=-.012)return null;scene.updateMatrixWorld(true);const choices=[];
+ function find(x,y,occlusion=true,exact=false){if(!held||!rayAt(x,y)||ray.ray.direction.y>=-.012)return null;const choices=[];
   for(const s of allSurfaces()){plane.constant=-s.y;const p=ray.ray.intersectPlane(plane,hitP);if(!p||!inside(s,p.x,p.z))continue;const dist=p.distanceTo(ray.ray.origin);if(dist<.10||dist>4.5||ray.ray.origin.y<s.y-.06)continue;choices.push({s,p:p.clone(),dist})}
   if(!choices.length)return null;choices.sort((a,b)=>a.dist-b.dist);
   const c=choices[0],result=atSurface(c.s,c.p);if(!result)return null;
-  if(result.valid&&occlusion){const hit=firstOpaque();if(hit&&hit.distance<c.dist-.045&&Math.abs(hit.point.y-c.s.y)>.023){result.valid=false;result.reason='落点被前方器物或墙面挡住'}}
+  if(result.valid&&occlusion){const hit=firstOpaque(c.dist,exact);if(hit&&hit.distance<c.dist-.045&&Math.abs(hit.point.y-c.s.y)>.023){result.valid=false;result.reason='落点被前方器物或墙面挡住'}}
   return result
  }
- function preview(r){target=r;ghost.visible=!!r;if(!r){setHint('点案面、隔板等空处放下');return}
+ function preview(r){
+  const prev=target;target=r;
+  const same=(!prev&&!r)||!!(prev&&r&&prev.surface===r.surface&&prev.valid===r.valid&&prev.reason===r.reason&&Math.abs(prev.x-r.x)<.001&&Math.abs(prev.z-r.z)<.001&&Math.abs(prev.yaw-r.yaw)<.0005&&prev.w===r.w&&prev.d===r.d);
+  const show=!!r,changedVisible=ghost.visible!==show;
+  if(same&&!changedVisible)return;
+  ghost.visible=show;
+  if(!r){setHint('点案面、隔板等空处放下');if(changedVisible)wake();return}
   ghost.position.set(r.x,r.y+.004,r.z);ghost.rotation.set(0,r.yaw,0);ghost.scale.set(r.w,1,r.d);faceM.color.set(r.valid?0xe4c78d:0xb65340);edgeM.color.set(r.valid?0xf2da9c:0xe49070);setHint(r.valid?'放在'+r.label+' · 点击落定':r.reason);wake()
  }
  function drop(r){if(!held||!r?.valid)return false;const h=held;
@@ -142,7 +233,7 @@ export function createPlacement({scene,engine,books,tea,arts,notify=()=>{},onIns
   notify('已放在'+r.label+'。');wake(true);return true
  }
  function tap(x,y){syncBook();if(!held)return false;if(books.isReading?.()||engine.getInputEnabled?.()===false)return true;
-  const r=find(x,y,true);preview(r);if(r?.valid){drop(r);return true}notify(r?.reason||'请对准可承托物品的空案面或隔板。');wake();return true
+  const r=find(x,y,true,true);preview(r);if(r?.valid){drop(r);return true}notify(r?.reason||'请对准可承托物品的空案面或隔板。');wake();return true
  }
  function quick(){syncBook();if(held?.type!=='book')return false;const s=surfaceList.find(x=>x.id==='desk');
   for(const x of [-.55,-.3,-.77,-.13,.22,.45])for(const z of [-.65,-.49,-.93,-.33]){const r=atSurface(s,{x,z});if(r?.valid)return drop(r)}notify('书案已满，请选择其他空处。');return false}
@@ -151,17 +242,17 @@ export function createPlacement({scene,engine,books,tea,arts,notify=()=>{},onIns
   if(meta.type==='tea'&&teaBy.has(meta.id)){if(hit?.distance>4.5){notify('请走近茶具再取。');return true}return beginTea(meta.id)}return false
  }
  function rotate(){if(!held)return false;held.yaw=rad(held.yaw+Math.PI/4);if(pointer||target){preview(find(pointer?.x,pointer?.y,true))}wake();return true}
- function update(dt=0,camera=cam){if(disposed)return;syncBook();if(!held)return;
+ function update(dt=0,camera=cam){if(disposed)return;const syncNow=performance.now();if(syncNow-lastBookSync>350){lastBookSync=syncNow;syncBook()}if(!held)return;
   const modal=books?.isReading?.()||engine.getInputEnabled?.()===false;
   if(held.type==='tea'){const t=held.item,large=t.container;camera.updateMatrixWorld(true);aimLocal.set(large?.15:.19,large?-.34:-.19,large?-.88:-.57);camera.localToWorld(aimLocal);holdPos.copy(aimLocal);const o=t.object,damp=1-Math.exp(-Math.max(.01,Math.min(.12,dt||.016))*13);o.position.lerp(holdPos,damp);holdQ.setFromAxisAngle(UP,held.yaw);o.quaternion.slerp(holdQ,damp)}
   if(modal){ghost.visible=false;return}
   const now=performance.now(),moved=lastCamera.distanceToSquared(camera.position)>.001||1-Math.abs(camera.quaternion.dot(lastRotation))>.00035;
-  if(now-lastAim>140&&(moved||!target&&now-lastAim>500)){lastAim=now;lastCamera.copy(camera.position);lastRotation.copy(camera.quaternion);preview(find(pointer?.x,pointer?.y,true))}
+  if(now-lastAim>180&&(moved||!target&&now-lastAim>750)){lastAim=now;lastCamera.copy(camera.position);lastRotation.copy(camera.quaternion);preview(find(pointer?.x,pointer?.y,true))}
  }
- function point(e){if(!held)return;if(e.pointerType!=='mouse'){pointer=null;return}pointer={x:e.clientX,y:e.clientY};const now=performance.now();if(now-lastAim>90){lastAim=now;preview(find(pointer.x,pointer.y,true))}}
+ function point(e){if(!held)return;if(e.pointerType!=='mouse'){pointer=null;return}pointer={x:e.clientX,y:e.clientY};const now=performance.now();if(now-lastAim>140){lastAim=now;preview(find(pointer.x,pointer.y,true))}}
  function key(e){if(!held||books?.isReading?.()||engine.getInputEnabled?.()===false||e.target?.closest?.('input,textarea,select'))return;if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();cancel()}else if(e.key.toLowerCase()==='r'){e.preventDefault();e.stopImmediatePropagation();rotate()}}
  const click=e=>{const b=e.target.closest('[data-placement]');if(!b)return;switch(b.dataset.placement){case'rotate':rotate();break;case'cancel':cancel();break;case'inspect':if(held?.type==='tea')onInspectTea(held.item.object.userData.interact);break}};
  hud.addEventListener('click',click);bookRotate.addEventListener('click',click);canvas?.addEventListener('pointermove',point,{passive:true});canvas?.addEventListener('pointerleave',()=>{pointer=null;});window.addEventListener('keydown',key,true);
  engine.setPlacementHandler?.(tap);syncBook();wake(true);
- return {dispatch,tap,update,cancel,rotate,beginHold:(type,id)=>type==='book'?(books.pickup?.(id),syncBook(),!!held):beginTea(id),isHolding:()=>!!held,registerSurface(s){const v=normalizeSurface(s);if(!v)return false;surfaceList.push(v);return true},getState:()=>({held:held?{type:held.type,id:held.id,yaw:held.yaw}:null,target:target?{surface:target.surface,x:target.x,y:target.y,z:target.z,yaw:target.yaw,valid:target.valid,reason:target.reason,closed:target.closed}:null,tea:teaItems.map(t=>({id:t.id,position:t.object.getWorldPosition(new THREE.Vector3()).toArray(),yaw:yawOf(t.object),parent:t.object.parent===tray?.object?'tray':'world'})),books:books?.movableBooks?.().map(({id,pose,held})=>({id,pose,held}))||[]}),dispose(){if(disposed)return;cancel();disposed=true;engine.setPlacementHandler?.(null);books?.setQuickPlacement?.(null);document.removeEventListener('fuxue:reader',bookEvent);window.removeEventListener('keydown',key,true);canvas?.removeEventListener('pointermove',point);hud.remove();bookRotate.remove();scene.remove(ghost);face.geometry.dispose();faceM.dispose();edge.geometry.dispose();edgeM.dispose()}}
+ return {dispatch,tap,update,cancel,rotate,getDiagnostics:()=>({...diagnostics,cacheSize:occList.length}),beginHold:(type,id)=>type==='book'?(books.pickup?.(id),syncBook(),!!held):beginTea(id),isHolding:()=>!!held,registerSurface(s){const v=normalizeSurface(s);if(!v)return false;surfaceList.push(v);return true},getState:()=>({held:held?{type:held.type,id:held.id,yaw:held.yaw}:null,target:target?{surface:target.surface,x:target.x,y:target.y,z:target.z,yaw:target.yaw,valid:target.valid,reason:target.reason,closed:target.closed}:null,tea:teaItems.map(t=>({id:t.id,position:t.object.getWorldPosition(new THREE.Vector3()).toArray(),yaw:yawOf(t.object),parent:t.object.parent===tray?.object?'tray':'world'})),books:books?.movableBooks?.().map(({id,pose,held})=>({id,pose,held}))||[]}),dispose(){if(disposed)return;cancel();disposed=true;occCache.clear();occList.length=0;probeMesh.geometry=null;probeMesh.material=null;engine.setPlacementHandler?.(null);books?.setQuickPlacement?.(null);document.removeEventListener('fuxue:reader',bookEvent);window.removeEventListener('keydown',key,true);canvas?.removeEventListener('pointermove',point);hud.remove();bookRotate.remove();scene.remove(ghost);face.geometry.dispose();faceM.dispose();edge.geometry.dispose();edgeM.dispose()}}
 }

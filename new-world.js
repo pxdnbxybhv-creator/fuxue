@@ -1,9 +1,9 @@
-// 拂雪 V3 | A fully three-dimensional, navigable Jiangnan homestead.
+// 拂雪 V4 | A fully three-dimensional, navigable Jiangnan homestead.
 // Units = metres. Nothing in the walkable region is a photo backdrop.
 // CC0 scanned PBR materials in assets/world, see SOURCES.md.
 import * as THREE from 'three';
-import {buildHall} from './assets/world/hall.js';
-import {buildRiver} from './assets/world/river.js';
+import {buildHall} from './assets/world/hall.js?v=4';
+import {buildRiver} from './assets/world/river.js?v=4';
 
 const DIM={minX:-28.8,maxX:12.2,minZ:-12,maxZ:17.4};
 const clamp=THREE.MathUtils.clamp;
@@ -27,7 +27,7 @@ const pos=(x,y,z)=>new V(x,y,z);
 
 function textureLibrary(quality='auto'){
   const loader=new THREE.TextureLoader(), scans={},items=[],ids=['floor','beam','plaster','moss-wall','slate','path','stone','soil','grass','bark','rock'];
-  const model=q=>q==='low'?'lite':'hi';
+  const model=q=>q==='low'||q==='auto'?'lite':'hi';
   let tier=model(quality),revision=0;
   function url(id,tag,t){return new URL('./assets/world/'+id+'-'+tag+(t==='lite'?'-lite':'')+'.webp',import.meta.url).href;}
   for(const id of ids){
@@ -72,11 +72,11 @@ export function buildWorld(scene,options={}){
   const silk=new THREE.MeshStandardMaterial({map:paperTex,color:0xe9c78e,emissive:0xffb25b,emissiveIntensity:.025,roughness:.91,side:THREE.DoubleSide,vertexColors:true});
   // Geometry is merged by material in spatial zones (not one world-wide batch),
   // so the engine can cull whole buildings, gardens and distant terraces.
-  const buckets=new Map(),p=new V(),n=new V(),seasonSnow=[];let zone='hall-exterior';
+  const buckets=new Map(),p=new V(),n=new V(),seasonSnow=[],staticLOD=[],terrainLOD=[];let zone='hall-exterior',detailTier='both';
   const sceneNormal=new V();
   function collider(x,y,z,w,h,d){colliders.push(new THREE.Box3(pos(x-w/2,y-h/2,z-d/2),pos(x+w/2,y+h/2,z+d/2)));}
   function append(geo,loc,mat,opt={}){
-    const casts=opt.cast!==false,key=zone+'-'+mat.uuid+'-'+casts;let b=buckets.get(key);if(!b){b={p:[],n:[],uv:[],c:[],i:[],mat,casts,zone};buckets.set(key,b);}
+    const casts=opt.cast!==false,lod=opt.lod||detailTier,key=zone+'-'+mat.uuid+'-'+casts+'-'+lod;let b=buckets.get(key);if(!b){b={p:[],n:[],uv:[],c:[],i:[],mat,casts,zone,lod};buckets.set(key,b);}
     const P=geo.attributes.position,N=geo.attributes.normal,U=geo.attributes.uv,ind=geo.index,off=b.p.length/3,q=opt.q||I;
     const tint=opt.tint??1,t=Array.isArray(tint)?tint:[tint,tint,tint],scale=opt.scale??1;
     for(let j=0;j<P.count;j++){
@@ -104,7 +104,7 @@ export function buildWorld(scene,options={}){
   }
   function rod(a,b,r,mat,r2=r,tint=1,solid=false,sides=8){
     a=new V(...a);b=new V(...b);const d=b.clone().sub(a),len=d.length();if(len<.001)return;
-    append(new THREE.CylinderGeometry(r2,r,len,sides),a.clone().lerp(b,.5),mat,{kind:'wood',q:new Q().setFromUnitVectors(UP,d.normalize()),tint});
+    append(new THREE.CylinderGeometry(r2,r,len,sides),a.clone().lerp(b,.5),mat,{kind:'wood',q:new Q().setFromUnitVectors(UP,d.normalize()),tint,lod:detailTier==='both'&&!solid&&Math.max(r,r2)<.0105?'high':detailTier});
     if(solid)collider(a.x,a.y+len*.5,a.z,r*2,len,r*2);
   }
   function curved(points,r0,r1,m,tint=1){for(let i=1;i<points.length;i++)rod(points[i-1],points[i],THREE.MathUtils.lerp(r0,r1,(i-1)/(points.length-1)),m,THREE.MathUtils.lerp(r0,r1,i/(points.length-1)),tint,false,10);}
@@ -184,8 +184,13 @@ export function buildWorld(scene,options={}){
         if(j&&i){const n=j*(segments+1)+i,v=n-segments-1;if(side>0)ix.push(n,v,v-1,n,v-1,n-1);else ix.push(n,v-1,v,n,n-1,v-1);}
       }}
       const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(a,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(ix);geo.computeVertexNormals();
-      const lining=geo.clone();lining.translate(0,-.061,0);append(lining,pos(0,0,0),roofUnderside,{kind:'uv'});
-      append(geo,pos(0,0,0),slate,{kind:'uv'});
+      append(geo,pos(0,0,0),slate,{kind:'uv',lod:'high'});
+      // Low retains the same full roof shape and three-dimensional roof roll.
+      // The actual wooden underside is a lightweight, continuous physical deck.
+      const lp=[],lu=[],li=[],LS=13,LK=Math.max(28,Math.round(W*2/.21)*2);
+      for(let j=0;j<=LS;j++){const t=j/LS;for(let i=0;i<=LK;i++){const k=2*i/LK-1;lp.push(cx+k*W,y(t,k)+(i%2?.015:.001),cz+side*t*D);lu.push((k*.5+.5)*(W*2/1.5),t*D/1.5);if(j&&i){const n=j*(LK+1)+i,v=n-LK-1;if(side>0)li.push(n,v,v-1,n,v-1,n-1);else li.push(n,v-1,v,n,n-1,v-1);}}}
+      const lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.Float32BufferAttribute(lp,3));lg.setAttribute('uv',new THREE.Float32BufferAttribute(lu,2));lg.setIndex(li);lg.computeVertexNormals();
+      const lining=lg.clone();lining.translate(0,-.061,0);append(lining,pos(0,0,0),roofUnderside,{kind:'uv'});append(lg,pos(0,0,0),slate,{kind:'uv',lod:'low'});
       const pa=[],pi=[],K=72,L=24;
       for(let j=0;j<=L;j++){const t=j/L;for(let i=0;i<=K;i++){
         const k=2*i/K-1;pa.push(cx+k*W,y(t,k)+.046,cz+side*t*D);
@@ -195,7 +200,7 @@ export function buildWorld(scene,options={}){
       const snowRoof=new THREE.Mesh(sg,snowMat);snowRoof.visible=false;snowRoof.receiveShadow=true;shell.add(snowRoof);seasonSnow.push(snowRoof);
       for(let x=cx-W+.055;x<cx+W;x+=.115){
         const k=(x-cx)/W,h=y(1,k);
-        rod([x,h+.014,cz+side*(D-.09)],[x,h+.011,cz+side*(D+.014)],.033,tileCap,.034,range(.85,1.08),false,8);
+        detailTier=Math.round((x-cx)/.115)%3===0?'both':'high';rod([x,h+.014,cz+side*(D-.09)],[x,h+.011,cz+side*(D+.014)],.033,tileCap,.034,range(.85,1.08),false,8);detailTier='both';
         if(Math.round((x-cx)/.115)%3===0)rod([x,h-.112,cz+side*(D-.45)],[x,h-.016,cz+side*(D+.015)],.035,beam,.026,.94);
       }
       for(const sg of[-1,1]){let curve=[];for(let j=0;j<=12;j++){let t=j/12;curve.push([cx+sg*W,y(t,sg)+.060,cz+side*t*D]);}curved(curve,.069,.048,tileCap);}
@@ -233,9 +238,10 @@ export function buildWorld(scene,options={}){
   collider(-4.445,1.75,0,.10,3.50,6.44);
   for(const [a,b] of [[-3.22,-2.09],[-1.11,3.22]])collider(4.445,1.75,(a+b)/2,.1,3.5,b-a);
   for(const x of [-4.2,0,4.2]){decorPost(x,3.43,3.13);decorPost(x,-3.43,3.13);}
-  // Outward opened panel leaves; not pasted over masonry.
+  // Traditionally inward-opened panel leaves. They leave the exterior door jambs
+  // and both physical inscriptions completely readable from the courtyard.
   for(const [x,sg] of [[-1.89,-1],[-.38,1]]){
-    const z=3.58;pole(x,1.15,z,.068,2.28,.71,timber,'y',.93,true);
+    const z=2.835;pole(x,1.15,z,.068,2.28,.71,timber,'y',.93,true);
     for(const zz of[z-.30,z+.30])pole(x-sg*.034,1.15,zz,.031,2.16,.048,beam,'y');
     for(const yy of [.27,1.10,1.89])pole(x-sg*.036,yy,z,.035,.07,.61,beam,'z');
     rod([x-sg*.046,1.18,z+.21],[x-sg*.08,1.18,z+.21],.023,brass,.022);
@@ -251,6 +257,22 @@ export function buildWorld(scene,options={}){
     for(const x of [a+.075,b-.075])pole(x,.505,3.32,.04,.42,.055,beam,'y',.92);
   }
   lantern(-2.27,2.38,3.39,true,true);lantern(.01,2.38,3.39,true,true);
+  // 唐·刘禹锡《陋室铭》。面向门（由 +z 看向 -z）时，右联在世界 +x。
+  // 传统竖排自上而下，右「斯是陋室」左「惟吾德馨」，以哑金书写在陈木面。
+  function entranceCouplet(x,side,text){
+    const y=1.416,z=3.322,w=.245,h=1.62;
+    pole(x,y,z,w,h,.056,beam,'y',.72);
+    // Fine raised wooden border is geometry, with separate depth from the inscription.
+    for(const q of[-1,1])pole(x+q*.111,y,z+.031,.022,h,.026,woodAccent,'y',.66);
+    for(const q of[-1,1])pole(x,y+q*(h/2-.013),z+.031,w,.026,.026,woodAccent,'x',.66);
+    const tx=new THREE.TextureLoader().load(new URL('./assets/world/entrance-couplet-'+side+'.webp',import.meta.url).href);
+    tx.colorSpace=THREE.SRGBColorSpace;tx.anisotropy=8;tx.generateMipmaps=true;tx.minFilter=THREE.LinearMipmapLinearFilter;tx.magFilter=THREE.LinearFilter;
+    const mat=new THREE.MeshStandardMaterial({map:tx,roughness:.71,metalness:.025,color:0xffffff});
+    const m=new THREE.Mesh(new THREE.PlaneGeometry(.203,1.548),mat);m.name='正门楹联 · '+text;m.position.set(x,y,z+.033);m.castShadow=false;m.receiveShadow=true;
+    m.userData={inscription:text,traditionalSide:side,reading:'top-to-bottom'};shell.add(m);
+  }
+  entranceCouplet(-.22,'right','斯是陋室');entranceCouplet(-2.15,'left','惟吾德馨');
+
   // Bedroom: deliberately lower ceiling, quiet windows and deep texture scale.
   zone='private-study';const A=ROOM.study;plinth(A.x0,A.x1,A.z0,A.z1);floorSurface(A.x0,A.x1,A.z0,A.z1);
   openings('x',-3.20,4.40,9.43,2.86,[],plaster);
@@ -345,9 +367,9 @@ export function buildWorld(scene,options={}){
   // earth/stone geometry, so there can be no blank white ground seam at the horizon.
   zone='far-canal-shore';ground(-8.65,-18.1,41.2,9.3,grassMat,-.021,3.2);
   ground(-8.65,23.2,41.2,7.8,grassMat,-.021,3.2);
-  box(-12.28,-.285,-13.50,13.80,.63,.45,stone,{scale:1.9});
+  box(-12.28,-.935,-13.50,13.80,1.93,.45,stone,{scale:1.9});
   box(-12.28,-.015,-13.28,13.86,.14,.40,stone,{scale:1.25});
-  box(-12.28,-.31,19.32,13.90,.64,.46,stone,{scale:1.8});
+  box(-12.28,-.97,19.32,13.90,1.96,.46,stone,{scale:1.8});
   // A long modest covered water corridor on the far bank. Recessed whitewashed
   // walls, carved wooden posts, weathered slate and open windows form real depth.
   roof(-12.5,-14.93,9.2,1.85,2.48,.70,.43);
@@ -367,7 +389,7 @@ export function buildWorld(scene,options={}){
   {
     const p=[],uv=[],ix=[],N=28,M=10;
     for(let i=0;i<=N;i++){const t=i/N,k=2*t-1,wid=B*.5*Math.pow(Math.max(.0005,1-k*k),.56),z=boatZ+k*L*.5;
-      for(let j=0;j<=M;j++){let u=2*j/M-1;const side=Math.abs(u),bottom=-.64+.07*Math.pow(Math.abs(k),5),y=bottom+.36*Math.pow(side,1.40)+.14*Math.pow(Math.abs(k),6);
+      for(let j=0;j<=M;j++){let u=2*j/M-1;const side=Math.abs(u),bottom=-.79+.08*Math.pow(Math.abs(k),5),y=bottom+.51*Math.pow(side,1.40)+.14*Math.pow(Math.abs(k),6);
         p.push(boatX+u*wid,y,z);uv.push(u*.8,k*1.8);
         if(i&&j){const a=i*(M+1)+j,b=a-M-1;ix.push(a,a-1,b-1,a,b-1,b);}
       }}
@@ -423,7 +445,7 @@ export function buildWorld(scene,options={}){
   };
   const obj=new THREE.Object3D(),c0=new THREE.Color(),c1=new THREE.Color(),buds=[];
   function instanceLeaves(spec,species,kind='leaf'){
-    if(!spec.length)return;
+    if(!spec.length)return;for(let i=spec.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[spec[i],spec[j]]=[spec[j],spec[i]];}
     const mesh=new THREE.InstancedMesh(leafGeo,leafMat,spec.length);
     for(let i=0;i<spec.length;i++){
       const [a,b,width,k]=spec[i],d=b.clone().sub(a);obj.position.copy(a);obj.quaternion.setFromUnitVectors(UP,d.clone().normalize());obj.rotateY(range(-1.4,1.4));
@@ -535,10 +557,18 @@ export function buildWorld(scene,options={}){
   // Actual distant rolling terrain beyond perimeter walls, never a projected photo.
   // Low-angle silhouettes make the misty Jiangnan hills visible above the roof.
   zone='landscape-background';const hillsMat=new THREE.MeshStandardMaterial({color:0x7d9185,roughness:1,vertexColors:true,metalness:0});
+  function gridIndex(cols,rows,step){
+    const xx=[],yy=[],i=[];for(let x=0;x<cols;x+=step)xx.push(x);xx.push(cols);for(let y=0;y<rows;y+=step)yy.push(y);yy.push(rows);
+    for(let y=0;y<yy.length-1;y++)for(let x=0;x<xx.length-1;x++){let a=yy[y]*(cols+1)+xx[x],b=yy[y+1]*(cols+1)+xx[x],c=yy[y+1]*(cols+1)+xx[x+1],d=yy[y]*(cols+1)+xx[x+1];i.push(a,b,d,b,c,d);}
+    return new THREE.BufferAttribute(new Uint32Array(i),1);
+  }
+  function terrainMesh(geom,material,cx,cy,cz,cols,rows,name){
+    const mesh=new THREE.Mesh(geom,material);mesh.position.set(cx,cy,cz);mesh.name=name;mesh.castShadow=false;mesh.receiveShadow=false;geom.computeBoundingSphere();mesh.userData.fullIndex=geom.index;mesh.userData.mediumIndex=gridIndex(cols,rows,2);mesh.userData.lowIndex=gridIndex(cols,rows,4);terrainLOD.push(mesh);shell.add(mesh);return mesh;
+  }
   function distantHill(cx,cz,w,d,rise,phase){
     const geom=new THREE.PlaneGeometry(w,d,64,52);geom.rotateX(-Math.PI/2);const a=geom.attributes.position;
     for(let i=0;i<a.count;i++){let x=a.getX(i),z=a.getZ(i),nx=x/(w/2),nz=z/(d/2),envelope=Math.max(0,Math.pow(Math.max(0,1-nx*nx),1.55)*Math.pow(Math.max(0,1-nz*nz),1.23));let y=envelope*rise*(.61+.21*Math.sin(x*.185+phase)+.19*Math.cos(z*.22-x*.118+phase)+.12*Math.sin(z*.43+x*.17)+.055*Math.cos(z*.81-x*.67)+.031*Math.sin(z*1.3+x*.82));a.setY(i,y-.30);}
-    geom.computeVertexNormals();append(geom,pos(cx,-.18,cz),hillsMat,{kind:'terrain',scale:7.5,cast:false,tint:.86});
+    geom.computeVertexNormals();const c=new Float32Array(a.count*3);c.fill(.86);geom.setAttribute('color',new THREE.BufferAttribute(c,3));terrainMesh(geom,hillsMat,cx,-.18,cz,64,52,'近山 · 实体地形');
   }
   distantHill(-46.0,-4.4,34,61,8.7,1.24);distantHill(-64.0,4.0,35,78,13.5,2.63);
   distantHill(-9.0,-29.0,47,28,6.1,3.10);distantHill(9.8,-29.4,29,27,8.5,4.04);
@@ -573,11 +603,18 @@ export function buildWorld(scene,options={}){
     }
     g.setAttribute('color',new THREE.BufferAttribute(colors,3));g.computeVertexNormals();
     const material=new THREE.MeshStandardMaterial({vertexColors:true,color:0xffffff,roughness:1,metalness:0,fog:true});
-    const m=new THREE.Mesh(g,material);m.name='远山 · 实体山脊';m.position.set(cx,-.42,cz);m.castShadow=false;m.receiveShadow=false;shell.add(m);
+    terrainMesh(g,material,cx,-.42,cz,94,80,'远山 · 实体山脊');
   }
   mountainRange(-77,-5,45,79,[[-.08,-.68,13.5,.40,.31],[.13,-.23,17.0,.48,.33],[-.04,.22,15.1,.45,.34],[.10,.64,13.2,.37,.30]],1.4,.055,0x6d8389);
   mountainRange(-51,-53,46,39,[[-.57,-.04,11.9,.37,.44],[-.10,.10,16.2,.43,.42],[.41,-.06,14.2,.42,.40]],2.67,.14,0x71868a);
   mountainRange(-9,-65,68,40,[[-.65,.03,11.4,.32,.39],[-.18,-.05,15.5,.38,.49],[.32,.09,13.9,.35,.41],[.68,.02,10.5,.28,.38]],3.47,-.08,0x798c8f);
+  // Close the two previously open flanks with real muted multi-peak ranges.
+  // Both ends of the stream and both shore directions have distant mountain
+  // silhouettes; no sky/terrain photograph or image plane is introduced.
+  mountainRange(60,-40,43,52,[[-.55,-.30,11.8,.40,.38],[-.10,.04,16.1,.47,.43],[.38,.35,13.7,.38,.36]],2.14,.27,0x6f8588);
+  mountainRange(66,22,43,66,[[-.12,-.60,12.0,.44,.29],[.04,-.08,16.5,.42,.36],[-.11,.46,14.0,.38,.30]],4.08,-.14,0x73878c);
+  mountainRange(-16,65,70,37,[[-.63,-.08,11.7,.31,.46],[-.20,.02,16.2,.36,.49],[.27,.02,14.1,.39,.41],[.70,-.06,11.1,.27,.35]],.89,.08,0x71888a);
+
 
   // Snow drifts accumulate at edges of paths, over stone, and on bare garden ground.
   for(const [cx,cz,rx,rz,count] of [[-3.2,-8.45,1.4,2.0,20],[7.3,-7.4,2.2,2.1,29],[-24.8,-3.7,3.1,3.0,36],[-24.4,10.2,3.0,3.1,36],[11.05,3.1,.50,3.3,14]]){
@@ -593,7 +630,7 @@ export function buildWorld(scene,options={}){
   // Flush static batches only when every architecturally detailed mesh is present.
   for(const b of buckets.values()){
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('color',new THREE.Float32BufferAttribute(b.c,3));g.setIndex(b.i);g.computeBoundingSphere();
-    const mesh=new THREE.Mesh(g,b.mat);mesh.name=b.zone;mesh.castShadow=b.casts;mesh.receiveShadow=true;mesh.matrixAutoUpdate=false;mesh.updateMatrix();shell.add(mesh);
+    const mesh=new THREE.Mesh(g,b.mat);mesh.name=b.zone;mesh.castShadow=b.casts;mesh.receiveShadow=true;mesh.userData.lod=b.lod;mesh.userData.baseCast=b.casts;mesh.matrixAutoUpdate=false;mesh.updateMatrix();shell.add(mesh);staticLOD.push(mesh);
   }
   // Additional exact rail/post collision volumes for waterfront pavilion; bridge
   // and boardwalk are handled by the analytic union of their physical decks.
@@ -626,40 +663,142 @@ export function buildWorld(scene,options={}){
     if(Object.values(ROOM).some(a=>rect(x,z,a.x0,a.x1,a.z0,a.z1)))return .002;
     return -.018;
   }
-  let state={hour:10,season:'spring',weather:'clear',light:1,lampOn:0},time=0,appearance='';
-  function setEnvironment(next={}){
-    state={...state,...next};hall.userData.setEnvironment?.(state);river.setEnvironment(state);
-    const season=['spring','summer','autumn','winter'].includes(state.season)?state.season:'spring',snow=season==='winter'||state.weather==='snow';
-    const night=Number.isFinite(+state.lampOn)?clamp(+state.lampOn,0,1):0;
-    paper.emissiveIntensity=.07+(1-night)*.18;silk.emissiveIntensity=.022+1.60*night;
-    warmFixtures.forEach(x=>x.intensity=2.15*night);
-    const key=season+'|'+state.weather; if(key===appearance)return {...state};appearance=key;
-    grassMat.color.set(snow?0xc5c3af:season==='autumn'?0xaea381:season==='summer'?0x92a980:0xa0b28a);
-    for(const m of seasonSnow)m.visible=snow;
-    for(const b of buds)b.visible=season==='spring';
-    for(const {mesh,species,spec} of leaves){
-      const evergreen=species==='pine'||species==='evergreen';
-      mesh.visible=evergreen||season!=='winter';
-      let lo,hi;
-      if(evergreen){lo=season==='winter'?0x384d36:0x365631;hi=season==='winter'?0x6d7f61:0x799651;}
+  // Season/weather change does not rebuild any geometry or recolour thousands
+  // of instances. Four immutable instance-colour buffers are built exactly once.
+  const paletteNames=['spring','summer','autumn','winter'];
+  const lowLeaf=new THREE.BufferGeometry();lowLeaf.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,-.31,.51,0,.31,.51,0,0,1,-.022],3));lowLeaf.setIndex([0,1,2,1,3,2]);lowLeaf.computeVertexNormals();
+  const mediumLeaf=new THREE.BufferGeometry();mediumLeaf.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,-.29,.35,0,0,.39,.053,.29,.35,0,0,1,-.026],3));mediumLeaf.setIndex([0,1,2,0,2,3,1,4,2,2,4,3]);mediumLeaf.computeVertexNormals();
+  const lowGrass=new THREE.BufferGeometry(),va=[],ia=[];
+  for(let j=0;j<3;j++){const a=j*2.399,c=Math.cos(a),d=Math.sin(a),b=va.length/3;va.push(-.013*d,0,.013*c,.013*d,0,-.013*c,c*.060,.24+(j%2)*.04,d*.060);ia.push(b,b+1,b+2);}
+  lowGrass.setAttribute('position',new THREE.Float32BufferAttribute(va,3));lowGrass.setIndex(ia);lowGrass.computeVertexNormals();
+  const paletteMix=new THREE.Color(),paletteA=new THREE.Color(),paletteB=new THREE.Color();
+  function buildPalette({mesh,species,spec},grass=false){
+    const originalGeometry=mesh.geometry,sets=[];
+    for(const season of paletteNames){
+      const evergreen=species==='pine'||species==='evergreen';let lo,hi;
+      if(grass){lo=season==='winter'?0x7c8067:season==='autumn'?0x8b9560:0x586e40;hi=season==='winter'?0xb0b49b:0xb1b978;}
+      else if(evergreen){lo=season==='winter'?0x384d36:0x365631;hi=season==='winter'?0x6d7f61:0x799651;}
       else if(season==='autumn'){lo=0x8d5433;hi=0xe5bf71;}
       else if(season==='summer'){lo=0x416438;hi=0x819c61;}
-      else {lo=0x46683f;hi=0x8da768;}
-      for(let i=0;i<spec.length;i++){let f=spec[i][3];c0.set(lo).lerp(c1.set(hi),f).multiplyScalar(.74+.26*f);mesh.setColorAt(i,c0);}
-      if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+      else{lo=0x46683f;hi=0x8da768;}
+      paletteA.set(lo);paletteB.set(hi);const data=new Float32Array(spec.length*3);
+      for(let i=0;i<spec.length;i++){const f=spec[i][3];paletteMix.copy(paletteA).lerp(paletteB,f);if(!grass)paletteMix.multiplyScalar(.74+.26*f);data.set([paletteMix.r,paletteMix.g,paletteMix.b],i*3);}
+      sets.push(new THREE.InstancedBufferAttribute(data,3));
     }
-    for(const {mesh,spec} of grassGroups){
-      mesh.visible=state.weather!=='snow'||season!=='winter';
-      for(let i=0;i<mesh.count;i++){const t=spec[i][3];c0.set(season==='winter'?0x7c8067:season==='autumn'?0x8b9560:0x586e40).lerp(c1.set(season==='winter'?0xb0b49b:0xb1b978),t);mesh.setColorAt(i,c0);}
-      mesh.instanceColor.needsUpdate=true;
+    mesh.userData.palette=sets;mesh.userData.fullGeo=originalGeometry;mesh.userData.fullCount=spec.length;mesh.userData.grass=grass;
+  }
+  for(const d of leaves)buildPalette(d);
+  for(const d of grassGroups)buildPalette(d,true);
+  for(const m of buds){m.userData.fullCount=m.count;m.userData.isBud=true;}
+  const start=performance.now()/1000;
+  let state={hour:10,season:'spring',weather:'clear',light:1,lampOn:0},qualityMode='',adaptiveReduced=false,adaptiveGoodSince=0,lastSeason='',lastSnow=null,lastGrass=null,lastLamp=-1,envChanges=0,qualityChanges=0,viewKey='';
+  function setEnvironment(next={}){
+    state={...state,...next};hall.userData.setEnvironment?.(state);river.setEnvironment(state);
+    const season=paletteNames.includes(state.season)?state.season:'spring',snow=season==='winter'||state.weather==='snow',night=Number.isFinite(+state.lampOn)?clamp(+state.lampOn,0,1):0;
+    // Indoor lamp uniforms are cheap; no need to adjust every point light if unchanged.
+    if(Math.abs(night-lastLamp)>.001){lastLamp=night;paper.emissiveIntensity=.07+(1-night)*.18;silk.emissiveIntensity=.022+1.60*night;for(const m of warmFixtures)m.intensity=2.15*night;}
+    if(snow!==lastSnow){lastSnow=snow;for(const m of seasonSnow)m.visible=snow;}
+    const grassShow=!(state.weather==='snow'&&season==='winter');
+    if(grassShow!==lastGrass){lastGrass=grassShow;for(const {mesh} of grassGroups)mesh.visible=grassShow;}
+    if(season!==lastSeason||snow!==lastTerrainSnow){
+      lastTerrainSnow=snow;grassMat.color.set(snow?0xc5c3af:season==='autumn'?0xaea381:season==='summer'?0x92a980:0xa0b28a);
     }
+    if(season===lastSeason)return {...state};lastSeason=season;envChanges++;
+    const index=paletteNames.indexOf(season);
+    for(const b of buds)b.visible=season==='spring';
+    for(const {mesh,species} of leaves){mesh.userData.seasonVisible=species==='pine'||species==='evergreen'||season!=='winter';mesh.visible=mesh.userData.seasonVisible;mesh.instanceColor=mesh.userData.palette[index];}
+    for(const {mesh} of grassGroups){mesh.instanceColor=mesh.userData.palette[index];}
     return {...state};
   }
-  function update(dt=.016,camera){time+=Math.min(.14,dt||0);leafTime.value=time*(state.weather==='rain'?1.7:1.0);river.update(dt);}
-  function setQuality(q){lib.setQuality(q);}
-  const api={group,hall,river,colliders,bounds,heightAt,canWalk,landmarks,setEnvironment,update,setQuality,
+  let lastTerrainSnow=null;const dirCamera=new V(),visibleCenter=new V();
+  const isInside=(c,r)=>c.x>r.x0+.06&&c.x<r.x1-.06&&c.z>r.z0+.06&&c.z<r.z1-.06&&c.y<3.35;
+  function visibility(camera){
+    if(!camera)return;
+    const c=camera.position,low=qualityMode==='low'||(qualityMode==='auto'&&adaptiveReduced),coarseRoof=low||qualityMode==='auto';camera.getWorldDirection(dirCamera);
+    const inside=isInside(c,ROOM.study)?'study':isInside(c,ROOM.hall)?'hall':isInside(c,ROOM.kitchen)?'kitchen':'outside';
+    // A conservative portal/motion view: hide river only when clearly behind a real
+    // solid exterior wall or behind the field of view. Other objects use normal
+    // frustum culling and no scene graph rebuild is needed during a turn.
+    let riverVisible=true;
+    if(low){
+      if(inside==='study')riverVisible=c.x<5.70&&dirCamera.x<-.28;
+      else if(inside==='hall')riverVisible=dirCamera.x<.20;
+      else if(inside==='kitchen')riverVisible=dirCamera.x<-.22;
+      else if(c.x>-.8&&dirCamera.x>.33)riverVisible=false;
+      else if(c.x<-22&&dirCamera.x<-.33)riverVisible=false;
+    }river.group.visible=riverVisible;
+    const coarse=low||qualityMode==='auto';
+    // Each tree/grass patch already has a bounding sphere: vary only instance
+    // count, never rebuild geometry, upload matrices or modify topology while walking.
+    for(const {mesh} of leaves){
+      const visible=mesh.userData.seasonVisible!==false;
+      if(!visible){mesh.visible=false;continue;}
+      const bs=mesh.boundingSphere;if(!bs)continue;visibleCenter.copy(bs.center);
+      const dx=visibleCenter.x-c.x,dz=visibleCenter.z-c.z,dist2=dx*dx+dz*dz;
+      const count=mesh.userData.fullCount;
+      let factor=low?(dist2>400?.28:dist2>120?.40:.57):qualityMode==='auto'?(dist2>500?.52:.78):1;
+      const n=Math.max(1,Math.ceil(count*factor));if(mesh.count!==n)mesh.count=n;
+      mesh.visible=!(low&&inside==='study'&&visibleCenter.x<-8&&dirCamera.x>-.40);
+    }
+    for(const {mesh} of grassGroups){
+      if(!lastGrass){mesh.visible=false;continue;}
+      const bs=mesh.boundingSphere;if(!bs)continue;const dx=bs.center.x-c.x,dz=bs.center.z-c.z,dist2=dx*dx+dz*dz;
+      const n=Math.max(1,Math.ceil(mesh.userData.fullCount*(low?(dist2>180?.16:.35):qualityMode==='auto'?.62:1)));
+      if(mesh.count!==n)mesh.count=n;
+      // Distant centimetre-scale blades below the visible pixel size are safely removed.
+      mesh.visible=!(low&&(dist2>1050||(inside==='study'&&bs.center.x<-5&&dirCamera.x>-.4)));
+    }
+    // Avoid sending far western structural meshes toward a closed bedroom window.
+    // Static objects remain fully physical and instantly return as the user turns.
+    const westBlocked=low&&inside==='study'&&dirCamera.x>-.45;
+    const key=inside+'|'+westBlocked+'|'+qualityMode+'|'+adaptiveReduced;
+    if(key!==viewKey){
+      viewKey=key;
+      for(const m of staticLOD){
+        const tier=m.userData.lod==='both'||(coarseRoof?m.userData.lod==='low':m.userData.lod==='high');
+        const behind=westBlocked&&(/^west-tree|^west-terrain/.test(m.name)||m.name==='far-canal-shore');
+        m.visible=tier&&!behind;
+      }
+    }
+  }
+  // Runtime adaptive load does not issue texture loads. Use hysteresis so a slow
+  // few frames do not flip geometry or cause an oscillation when the user turns.
+  function applyGeometryLOD(){
+    const low=qualityMode==='low'||(qualityMode==='auto'&&adaptiveReduced),coarse=low||qualityMode==='auto';viewKey='';
+    for(const m of staticLOD){m.visible=m.userData.lod==='both'||(coarse?m.userData.lod==='low':m.userData.lod==='high');m.castShadow=m.userData.baseCast&&(!low||m.name==='private-study'||m.name==='kitchen-architecture'||m.name==='hall-facade');}
+    for(const m of terrainLOD)m.geometry.setIndex(low?m.userData.lowIndex:coarse?m.userData.mediumIndex:m.userData.fullIndex);
+    for(const {mesh,kind} of leaves){mesh.geometry=low?lowLeaf:coarse?mediumLeaf:mesh.userData.fullGeo;mesh.count=Math.ceil(mesh.userData.fullCount*(low?.47:coarse?.73:1));mesh.castShadow=!coarse&&kind==='canopy';}
+    for(const {mesh} of grassGroups){mesh.geometry=coarse?lowGrass:mesh.userData.fullGeo;mesh.count=Math.ceil(mesh.userData.fullCount*(low?.35:coarse?.61:1));}
+    for(const m of buds)m.count=Math.ceil(m.userData.fullCount*(low?.42:coarse?.75:1));
+    if(!low)river.group.visible=true;
+    river.setAdaptiveLoad?.(adaptiveReduced);
+  }
+  function setAdaptiveLoad(scale){
+    if(qualityMode!=='auto'||!Number.isFinite(+scale))return;
+    const q=+scale,now=performance.now();
+    if(q<.73&&!adaptiveReduced){adaptiveReduced=true;adaptiveGoodSince=0;applyGeometryLOD();}
+    else if(adaptiveReduced&&q>.87){
+      if(!adaptiveGoodSince)adaptiveGoodSince=now;
+      else if(now-adaptiveGoodSince>1600){adaptiveReduced=false;adaptiveGoodSince=0;applyGeometryLOD();}
+    }else if(q<=.87)adaptiveGoodSince=0;
+  }
+  function update(dt=.016,camera,renderer){
+    const time=performance.now()/1000-start;
+    if(qualityMode==='auto'){const scale=renderer?.userData?.fxPerfScale??camera?.userData?.fxPerfScale;setAdaptiveLoad(scale);}
+    leafTime.value=time*(state.weather==='rain'?1.7:1.0);river.update(dt,camera);visibility(camera);
+  }
+  function setQuality(q='auto'){
+    if(!['auto','low','high','ultra'].includes(q))q='auto';if(q===qualityMode)return;
+    qualityMode=q;adaptiveReduced=false;adaptiveGoodSince=0;qualityChanges++;lib.setQuality(q);river.setQuality?.(q);applyGeometryLOD();
+  }
+  function getDiagnostics(){
+    const d={quality:qualityMode,effectiveLOD:qualityMode==='auto'?(adaptiveReduced?'low-adaptive':'balanced'):qualityMode,adaptiveReduced,environmentPaletteSwitches:envChanges,qualityChanges,palettePrebuilt:true,trianglesVisible:0,instancesVisible:0,objectsVisible:0,river:river.getDiagnostics?.()};
+    function count(n,visible=true){visible=visible&&n.visible;if(!visible)return;if(n.isMesh){d.objectsVisible++;const g=n.geometry,t=(g.index?.count||g.attributes.position.count)/3,k=n.isInstancedMesh?n.count:1;d.trianglesVisible+=t*k;if(n.isInstancedMesh)d.instancesVisible+=k;}for(const c of n.children)count(c,visible);}
+    count(group);return d;
+  }
+  const api={group,hall,river,colliders,bounds,heightAt,canWalk,landmarks,setEnvironment,update,setQuality,setAdaptiveLoad,getDiagnostics,
     spawn:{position:[...landmarks.home.position],target:[...landmarks.home.target]},
     geometry:{rooms:ROOM,water:{x:[-19.15,-5.42],y:-.60},bridge:{x:[bridgeX0,bridgeX1],z:[bridgeZ-bridgeHalf,bridgeZ+bridgeHalf]},pier:{x:[-19.32,-15.37],z:[-5.72,-4.28]},actual3D:true}};
-  group.userData={setEnvironment,update,setQuality,bounds,heightAt,canWalk,landmarks,geometry:api.geometry};setEnvironment(state);return api;
+  group.userData={setEnvironment,update,setQuality,setAdaptiveLoad,getDiagnostics,bounds,heightAt,canWalk,landmarks,geometry:api.geometry};setEnvironment(state);setQuality(options.quality||'auto');return api;
 }
 export default buildWorld;

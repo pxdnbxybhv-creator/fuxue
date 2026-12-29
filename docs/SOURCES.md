@@ -14,3 +14,8 @@
 - [天空照明资产与许可](../assets/engine/SOURCES.md)：四时灯光及反射所用 Poly Haven CC0 HDRI。新可见天空为程序化大气。
 - [私人寝室/书案陈设与公版山画](../assets/private-study/ATTRIBUTION.md)；[厨房材质及来源](../assets/cooking/ATTRIBUTION.md)；[猫、鸭、鸡三维模型来源、个别许可](../assets/farm/SOURCES.md)。
 - 毛笔题签采用本地 OFL 字体 [Ma Shan Zheng 的裁剪来源](../assets/fonts/SOURCES.md) 与[授权全文](../assets/fonts/OFL-brush.txt)。古籍大段原文仍用清晰宋体。
+
+## V4 · 真动流水与钓鱼
+- [原创鱼缸几何、釉色及鱼形](../assets/fish-jar/ATTRIBUTION.md)，[垂钓对象和算法](../assets/fishing/README.md)。原创建模、材料、实体鱼杆/收线逻辑。
+- [田册、兽足、火苗和水波的原创印花](../assets/ui-ink/ATTRIBUTION.md)。新毛笔字库继续依据本地 Ma Shan Zheng OFL 源。
+- 环境照明采用同一现有CC0真实天空源的离线预滤波贴图，运行时不用第三方源实时烘焙。

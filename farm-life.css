@@ -14,3 +14,8 @@
 .fxfarm-content progress{width:100%;height:14px;accent-color:#b1ba82}
 .fxfarm-foot{display:flex;align-items:center;justify-content:space-between;gap:7px;border-top:1px solid #a4936b55;padding-top:12px;font-size:13px;color:#d0c0a3}
 @media(max-width:600px){.fxfarm-panel{gap:9px;padding:14px}.fxfarm-panel h2{font-size:24px}.fxfarm-seeds{grid-template-columns:1fr 1fr}.fxfarm-seeds button{padding:6px;min-height:58px}.fxfarm-seeds b{font-size:14px}.fxfarm-seeds small{font-size:10px}.fxfarm-intro{font-size:13px}}
+/* Keep the brush heading beside (not under) its red seal on wide iPads. */
+.fxfarm-panel header>div{flex:1;min-width:0}
+.fxfarm-panel header h2{white-space:nowrap}
+.fxfarm-root .fxfarm-seeds button[data-crop]:disabled{opacity:.70}
+.fxfarm-root .fxfarm-seeds button[data-crop] .fxfarm-availability{font-size:11px;color:#5c4936}

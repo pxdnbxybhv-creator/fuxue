@@ -1,105 +1,36 @@
 import * as THREE from 'three';
 
-// A compact Radiance RGBE parser for the locally bundled, standard -Y +X
-// Poly Haven files. No network/CDN script dependencies in the published room.
-export function decodeRadiance(buffer){
-  const bytes=buffer instanceof Uint8Array?buffer:new Uint8Array(buffer);
-  let p=0;
-  function line(){const a=p;while(p<bytes.length&&bytes[p]!==10)p++;const s=new TextDecoder().decode(bytes.subarray(a,p)).replace(/\r$/,'');p++;return s;}
-  if(!/^#\?(RADIANCE|RGBE)/.test(line()))throw Error('Not a Radiance RGBE image');
-  let format='',row;
-  while((row=line())!==''&&p<bytes.length){if(row.startsWith('FORMAT='))format=row.slice(7);}
-  const m=line().trim().match(/^-Y\s+(\d+)\s+\+X\s+(\d+)$/);
-  if(!m||format!=='32-bit_rle_rgbe')throw Error('Unsupported HDR layout');
-  const height=Number(m[1]),width=Number(m[2]);if(width<8||width>16384||height<4||height>8192)throw Error('Invalid HDR resolution');
-  const out=new Float32Array(width*height*3),scan=new Uint8Array(width*4);
-  for(let y=0;y<height;y++){
-    if(p+4>bytes.length)throw Error('Truncated HDR');
-    const a=bytes[p++],b=bytes[p++],c=bytes[p++],d=bytes[p++];
-    if(a!==2||b!==2||((c<<8)|d)!==width){
-      // The declared assets use scanline RLE; allow ordinary raw uncompressed rows.
-      p-=4;if(p+width*4>bytes.length)throw Error('Truncated flat HDR');
-      for(let x=0;x<width;x++)for(let k=0;k<4;k++)scan[k*width+x]=bytes[p++];
-    }else for(let k=0;k<4;k++){
-      let x=0;
-      while(x<width){
-        if(p>=bytes.length)throw Error('Truncated HDR scanline');
-        const n=bytes[p++];
-        if(n>128){
-          const count=n-128;if(!count||x+count>width||p>=bytes.length)throw Error('Invalid HDR run');
-          scan.fill(bytes[p++],k*width+x,k*width+x+count);x+=count;
-        }else{
-          if(!n||x+n>width||p+n>bytes.length)throw Error('Invalid HDR literal');
-          scan.set(bytes.subarray(p,p+n),k*width+x);x+=n;p+=n;
-        }
-      }
-    }
-    for(let x=0;x<width;x++){
-      const i=(y*width+x)*3,e=scan[3*width+x],f=e?Math.pow(2,e-136):0;
-      out[i]=scan[x]*f;out[i+1]=scan[width+x]*f;out[i+2]=scan[2*width+x]*f;
-    }
-  }
-  return {width,height,data:out};
+// V4: Radiance source panorama decoding, PMREM convolution and CubeUV packing
+// happen once in our build process. The device merely uploads already filtered
+// half-float texels. No runtime cubemap renderer, HDR decoder or PMREM generator.
+let manifestPromise=null;
+function getManifest(){
+  if(!manifestPromise)manifestPromise=fetch(new URL('./assets/engine/prefiltered/manifest.json',import.meta.url))
+    .then(r=>{if(!r.ok)throw Error('预过滤反射清单 '+r.status);return r.json()})
+    .catch(e=>{manifestPromise=null;throw e});
+  return manifestPromise;
 }
-const L=(r,g,b)=>.2126*r+.7152*g+.0722*b;
-const configs={day:{base:.67,cap:92,exposure:1},cloudy:{base:.62,cap:25,exposure:1},dusk:{base:.22,cap:55,exposure:1},night:{base:.022,cap:14,exposure:1}};
-export function measureRadiance(hdr){
-  const {width:w,height:h,data:a}=hdr,values=[];
-  let best=-1,bx=0,by=0;
-  for(let y=0;y<Math.floor(h*.5);y++)for(let x=0;x<w;x++){
-    const p=(y*w+x)*3,l=L(a[p],a[p+1],a[p+2]);
-    if(l>best){best=l;bx=x;by=y;}
-    if(y>h*.09&&y<h*.44&&x%8===0&&y%8===0&&l>1e-12)values.push(l);
-  }
-  values.sort((x,y)=>x-y);
-  const med=values[Math.floor(values.length*.5)]||.2;
-  return {median:med,peak:best,peakAz:((bx+.5)/w-.5)*2*Math.PI,peakAltitude:(.5-(by+.5)/h)*Math.PI};
-}
-const texFrom=(encoded,w,h)=>{
-  const t=new THREE.DataTexture(encoded,w,h,THREE.RGBAFormat,THREE.HalfFloatType);
-  t.mapping=THREE.EquirectangularReflectionMapping;t.colorSpace=THREE.LinearSRGBColorSpace;t.flipY=true;
-  t.minFilter=t.magFilter=THREE.LinearFilter;t.wrapS=THREE.RepeatWrapping;t.needsUpdate=true;
-  return t;
-};
-export function normalizedTextures(hdr,profile){
-  const p=configs[profile]||configs.day,{width:w,height:h,data:a}=hdr,measure=measureRadiance(hdr);
-  const scale=p.base/Math.max(1e-8,measure.median),half=THREE.DataUtils.toHalfFloat;
-  const skyBits=new Uint16Array(w*h*4);
-  for(let i=0;i<w*h;i++){
-    const at=i*3,j=i*4,l=L(a[at],a[at+1],a[at+2])*scale,f=l>p.cap?p.cap/l:1;
-    skyBits[j]=half(Math.min(65000,a[at]*scale*f));
-    skyBits[j+1]=half(Math.min(65000,a[at+1]*scale*f));
-    skyBits[j+2]=half(Math.min(65000,a[at+2]*scale*f));skyBits[j+3]=half(1);
-  }
-  // Real photographed radiance supplies soft reflections. Remove extremes above
-  // approximately 3× reference white so the explicit moving sun is not counted
-  // twice as image-based fill. Average each small source block, not nearest-neighbour.
-  const ew=Math.min(512,w),eh=ew>>1,probeBits=new Uint16Array(ew*eh*4);
-  for(let y=0;y<eh;y++)for(let x=0;x<ew;x++){
-    let r=0,g=0,b=0,n=0;const x0=Math.floor(x*w/ew),x1=Math.floor((x+1)*w/ew),y0=Math.floor(y*h/eh),y1=Math.floor((y+1)*h/eh);
-    for(let sy=y0;sy<y1;sy++)for(let sx=x0;sx<x1;sx++){
-      const k=(sy*w+sx)*3,lum=L(a[k],a[k+1],a[k+2])*scale;
-      const clip=profile==='night'?.12:profile==='dusk'?1.1:3.5;
-      const f=lum>clip?clip/lum:1;r+=a[k]*scale*f;g+=a[k+1]*scale*f;b+=a[k+2]*scale*f;n++;
-    }
-    const k=(y*ew+x)*4;probeBits[k]=half(r/n);probeBits[k+1]=half(g/n);probeBits[k+2]=half(b/n);probeBits[k+3]=half(1);
-  }
-  return {sky:texFrom(skyBits,w,h),probe:texFrom(probeBits,ew,eh),measure,scale};
+function makePrefiltered(data,meta){
+  if(data.byteLength!==meta.width*meta.height*8)throw Error('预过滤反射尺寸不符');
+  const tex=new THREE.DataTexture(new Uint16Array(data),meta.width,meta.height,THREE.RGBAFormat,THREE.HalfFloatType);
+  tex.mapping=THREE.CubeUVReflectionMapping;tex.colorSpace=THREE.LinearSRGBColorSpace;
+  tex.flipY=false;tex.generateMipmaps=false;tex.minFilter=tex.magFilter=THREE.LinearFilter;tex.needsUpdate=true;
+  return tex;
 }
 
 export function createSkyEnvironment(renderer,scene,{onReady=()=>{},maxCache=3,enableProbes=true}={}){
   const cache=new Map(),inflight=new Map();
-  let disposed=false,state=null,current=null,requested='',reason='尚未载入真实天空',serial=0;
+  let disposed=false,state=null,current=null,requested='',reason='程序大气',serial=0,timer=null,probeEnabled=!!enableProbes,quality='auto';
   const mat=new THREE.ShaderMaterial({
     side:THREE.BackSide,depthWrite:false,depthTest:true,toneMapped:false,
     uniforms:{sunDir:{value:new THREE.Vector3(-.62,.48,.58).normalize()},moonDir:{value:new THREE.Vector3(-.2,.73,.62).normalize()},
-      day:{value:1},solarAltitude:{value:.5},weather:{value:0},coverage:{value:.23},mist:{value:0},clock:{value:0}},
+      day:{value:1},solarAltitude:{value:.5},weather:{value:0},coverage:{value:.23},mist:{value:0},clock:{value:0},detail:{value:.55}},
     vertexShader:`
       varying vec3 vDirection;
       void main(){vDirection=position;vec4 p=projectionMatrix*viewMatrix*vec4(cameraPosition+position,1.);gl_Position=p.xyww;}`,
     fragmentShader:`
       uniform vec3 sunDir,moonDir;
-      uniform float day,solarAltitude,weather,coverage,mist,clock;
+      uniform float day,solarAltitude,weather,coverage,mist,clock,detail;
       varying vec3 vDirection;
       const float PI=3.141592653589793;
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
@@ -109,7 +40,7 @@ export function createSkyEnvironment(renderer,scene,{onReady=()=>{},maxCache=3,e
       }
       float fbm(vec2 p){
         float n=0.,a=.52;mat2 r=mat2(.81,-.59,.59,.81);
-        for(int i=0;i<6;i++){n+=a*noise2(p);p=r*p*2.08+vec2(19.8,7.4);a*=.47;}return n;
+        for(int i=0;i<6;i++){if(float(i)>=2.+detail*4.)break;n+=a*noise2(p);p=r*p*2.08+vec2(19.8,7.4);a*=.47;}return n;
       }
       float cloudAt(vec2 p,float threshold){
         float n=fbm(p);return smoothstep(threshold-.095,threshold+.105,n);
@@ -144,7 +75,7 @@ export function createSkyEnvironment(renderer,scene,{onReady=()=>{},maxCache=3,e
         vec2 cp=plane*1.57+vec2(clock*.006,clock*.003);
         float threshold=mix(.61,.27,coverage);
         float clouds=cloudAt(cp,threshold)*smoothstep(-.06,.11,d.y);
-        float sunSide=cloudAt(cp+sunDir.xz*.105,threshold);
+        float sunSide=detail>.66?cloudAt(cp+sunDir.xz*.105,threshold):clouds;
         float localLight=clamp(.62+(clouds-sunSide)*1.7+.25*mu,0.,1.);
         vec3 cloudDay=mix(vec3(.47,.51,.58),vec3(1.16,1.15,1.10),localLight);
         cloudDay=mix(cloudDay,vec3(.88,.47,.25),warm*.24*(1.-weather));
@@ -169,31 +100,26 @@ export function createSkyEnvironment(renderer,scene,{onReady=()=>{},maxCache=3,e
       }`,
   });
   const geometry=new THREE.SphereGeometry(72,48,32),dome=new THREE.Mesh(geometry,mat);
-  dome.name='程序大气 · 太阳云月';dome.visible=true;dome.frustumCulled=false;dome.renderOrder=-1000;
+  dome.name='程序大气 · 太阳云月';dome.visible=true;dome.frustumCulled=false;// Opaque depth is already populated: reject covered sky pixels before
+  // running atmospheric/cloud shading. Especially important inside houses.
+  dome.renderOrder=10000;
   dome.userData.ignorePick=true;dome.userData.pickThrough=true;scene.add(dome);
-  function prune(){
-    while(cache.size>Math.max(2,maxCache)){
-      const oldest=Array.from(cache.entries()).filter(([k])=>k!==current&&k!==requested).sort((a,b)=>a[1].used-b[1].used)[0];
-      if(!oldest)return;cache.delete(oldest[0]);oldest[1].pmrem?.dispose();
-    }
-  }
+  function prune(){/* A finite set of eight prefiltered textures; no LRU thrash. */}
   async function load(key){
-    if(cache.has(key)){const o=cache.get(key);o.used=performance.now();return o;}
+    if(cache.has(key))return cache.get(key);
     if(inflight.has(key))return inflight.get(key);
     const task=(async()=>{
-      const response=await fetch(new URL('./assets/engine/'+key+'.hdr',import.meta.url));
-      if(!response.ok)throw Error('天空资源 '+response.status);
-      const image=decodeRadiance(await response.arrayBuffer()),tex=normalizedTextures(image,key);
-      if(disposed){tex.sky.dispose();tex.probe.dispose();return null;}
-      let pmrem=null,generator=null;
-      try{if(enableProbes){generator=new THREE.PMREMGenerator(renderer);pmrem=generator.fromEquirectangular(tex.probe);}}
-      catch{/* The linear visible sky still works if a driver cannot create its probe. */}
-      finally{generator?.dispose();tex.probe.dispose();}
-      tex.sky.dispose();const item={pmrem,measure:tex.measure,used:performance.now()};
-      cache.set(key,item);prune();return item;
+      const manifest=await getManifest(),meta=manifest.maps?.[key];if(!meta)throw Error('缺少 '+key+' 反射');
+      const response=await fetch(new URL('./assets/engine/prefiltered/'+meta.file,import.meta.url));
+      if(!response.ok)throw Error('预过滤纹理 '+response.status);
+      let data=await response.arrayBuffer();
+      if(meta.compressed&&typeof DecompressionStream!=='undefined'){
+        data=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      }
+      const texture=makePrefiltered(data,meta);if(disposed){texture.dispose();return null;}
+      const item={texture,measure:{peakAz:meta.peakAz||0,peakAltitude:meta.peakAltitude||0},used:performance.now()};cache.set(key,item);return item;
     })();
-    inflight.set(key,task);
-    try{return await task;}finally{inflight.delete(key);}
+    inflight.set(key,task);try{return await task;}finally{inflight.delete(key);}
   }
   function profile(s){return s.lampOn>.57?'night':s.weather!=='clear'?'cloudy':s.sunAltitude<.34?'dusk':'day';}
   let orientation=0;
@@ -212,71 +138,50 @@ export function createSkyEnvironment(renderer,scene,{onReady=()=>{},maxCache=3,e
   }
   const clampValue=x=>Math.min(1,Math.max(0,x));
   function applyItem(key,item,s){
-    if(!item||disposed||key!==requested)return;
+    if(!item||disposed||key!==requested||!probeEnabled)return;
     current=key;item.used=performance.now();
     const targetAz=Number(s.sunAzimuth)||0,source=item.measure,clear=key==='day'||key==='dusk';
     orientation=clear?source.peakAz-targetAz:key==='night'?.13+s.hour*.072:0;
-    reason='程序可见天空 · CC0真实HDRI反射';prune();
+    reason='程序天空 · 已预过滤 CC0 反射';
   }
-  async function setEnvironment(s){
+  function schedule(){
+    clearTimeout(timer);if(!probeEnabled||!state||disposed){reason='省电直出 · 无反射卷积';return;}
+    const key=requested,token=++serial;
+    if(cache.has('outdoor-'+key)&&cache.has('indoor-'+key)){applyItem(key,cache.get('outdoor-'+key),state);return;}
+    reason='等待时辰选择稳定';
+    timer=setTimeout(async()=>{
+      try{
+        reason='读取已预过滤反射纹理';
+        const [outdoor,indoor]=await Promise.all([load('outdoor-'+key),load('indoor-'+key)]);
+        if(disposed||token!==serial||!probeEnabled)return;
+        applyItem(key,outdoor,state);if(indoor||outdoor)onReady();
+      }catch(e){if(token===serial){reason=String(e?.message||e);onReady();}}
+    },420);
+  }
+  function setEnvironment(s){
     if(disposed)return;
-    state={...s};updateVisible(state);const key=profile(state),token=++serial;requested=key;
-    if(cache.has(key)){applyItem(key,cache.get(key),state);return;}
-    reason='正在载入 '+key+' HDRI';
-    try{const item=await load(key);if(disposed||token!==serial)return;applyItem(key,item,state);onReady();}
-    catch(e){if(token===serial){reason=String(e?.message||e);onReady();}}
+    state={...s};updateVisible(state);const key=profile(state);
+    if(key!==requested){requested=key;schedule();}
+    else if(cache.has('outdoor-'+key))applyItem(key,cache.get('outdoor-'+key),state);
   }
+  function setProbeEnabled(v){
+    if(probeEnabled===!!v)return;probeEnabled=!!v;++serial;clearTimeout(timer);
+    if(probeEnabled)schedule();else{reason='省电直出 · 无反射卷积';onReady();}
+  }
+  function setQuality(q){quality=q;mat.uniforms.detail.value={low:.08,auto:.34,high:.76,ultra:1}[q]??.34;setProbeEnabled(q!=='low');}
   function getReflection(){
-    const item=cache.get(current);
-    return item?.pmrem?{texture:item.pmrem.texture,rotation:orientation,profile:current}:null;
+    if(!probeEnabled)return null;
+    const item=cache.get('outdoor-'+current)||cache.get('outdoor-'+requested);
+    return item?{texture:item.texture,rotation:orientation,profile:current}:null;
   }
-  function diagnostics(){return {profile:current,requested,ready:dome.visible,realProbe:!!getReflection(),reason,visibleSky:'procedural scattering/clouds/sun/moon',resolution:getReflection()?2048:0,cache:cache.size};}
-  function dispose(){disposed=true;serial++;scene.remove(dome);geometry.dispose();mat.dispose();
-    for(const item of cache.values()){item.pmrem?.dispose();}cache.clear();}
-  return {setEnvironment,update:dt=>{mat.uniforms.clock.value+=Math.min(.2,dt||0)},getReflection,diagnostics,dispose,dome};
+  function getIndoorReflection(key){
+    if(!probeEnabled)return null;
+    const item=cache.get('indoor-'+key)||cache.get('indoor-'+current)||cache.get('indoor-day');
+    return item?{texture:item.texture,rotation:0,profile:key}:null;
+  }
+  function diagnostics(){return {profile:current,requested,ready:dome.visible,realProbe:!!getReflection(),reason,visibleSky:'procedural scattering/clouds/sun/moon',probeMode:probeEnabled?'offline-prefiltered':'disabled',cache:cache.size,quality};}
+  function dispose(){disposed=true;++serial;clearTimeout(timer);scene.remove(dome);geometry.dispose();mat.dispose();
+    for(const item of cache.values())item.texture.dispose();cache.clear();}
+  return {setEnvironment,setProbeEnabled,setQuality,update:dt=>{mat.uniforms.clock.value+=Math.min(.2,dt||0)},getReflection,getIndoorReflection,diagnostics,dispose,dome};
 }
 
-// Per-zone interior geometry capture, optional for the explicit high/ultra profiles.
-// This is a local reflection probe, not path-traced global illumination.
-export function createInteriorProbes(renderer,scene,{onReady=()=>{},maxCache=3}={}){
-  const cache=new Map(),cubeCam=new THREE.CubeCamera(.10,42,new THREE.WebGLCubeRenderTarget(16,{type:THREE.HalfFloatType}));
-  let timer=null,request='',disposed=false,baking=false,lastReady='',lastError='';
-  function lookup(key){const p=cache.get(key);if(p){p.used=performance.now();return p.target.texture;}return null;}
-  function bake(opt){
-    if(disposed)return;
-    const {key,position,baseline,mainCamera,quality}=opt;
-    if(request!==key||cache.has(key)||baking)return;
-    baking=true;
-    let rt=null,generator=null,result=null;
-    const oldEnv=scene.environment,oldIntensity=scene.environmentIntensity,oldRot=scene.environmentRotation.clone();
-    const oldTarget=renderer.getRenderTarget(),oldAuto=renderer.shadowMap.autoUpdate,oldPending=renderer.shadowMap.needsUpdate,oldCam=mainCamera?.visible;
-    const oldProbe=renderer.userData?.fxProbe;
-    try{
-      const resolution=quality==='ultra'?384:256;
-      rt=new THREE.WebGLCubeRenderTarget(resolution,{type:THREE.HalfFloatType,format:THREE.RGBAFormat,generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter,colorSpace:THREE.LinearSRGBColorSpace});
-      cubeCam.renderTarget.dispose();cubeCam.renderTarget=rt;
-      cubeCam.position.set(...position);
-      scene.environment=baseline;scene.environmentIntensity=.62;scene.environmentRotation.set(0,0,0);
-      if(mainCamera)mainCamera.visible=false;
-      renderer.userData.fxProbe=true;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=false;
-      cubeCam.update(renderer,scene);
-      generator=new THREE.PMREMGenerator(renderer);result=generator.fromCubemap(rt.texture);
-      cache.set(key,{target:result,used:performance.now()});lastReady=key;onReady();
-      if(cache.size>maxCache){const old=[...cache.entries()].filter(([k])=>k!==key).sort((a,b)=>a[1].used-b[1].used)[0];if(old){cache.delete(old[0]);old[1].target.dispose();}}
-    }catch(e){lastError=String(e?.message||e);result?.dispose();}
-    finally{
-      generator?.dispose();rt?.dispose();renderer.setRenderTarget(oldTarget);renderer.shadowMap.autoUpdate=oldAuto;
-      renderer.shadowMap.needsUpdate=oldPending;renderer.userData.fxProbe=oldProbe;
-      scene.environment=oldEnv;scene.environmentIntensity=oldIntensity;scene.environmentRotation.copy(oldRot);
-      if(mainCamera)mainCamera.visible=oldCam;baking=false;
-    }
-  }
-  function schedule(opt){
-    if(disposed)return;
-    if(cache.has(opt.key)||request===opt.key)return;
-    request=opt.key;clearTimeout(timer);timer=setTimeout(()=>bake(opt),1100);
-  }
-  function cancel(){clearTimeout(timer);timer=null;request='';}
-  function dispose(){disposed=true;cancel();for(const p of cache.values())p.target.dispose();cache.clear();cubeCam.renderTarget?.dispose();}
-  return {lookup,schedule,cancel,dispose,diagnostics:()=>({baking,cache:cache.size,lastReady,error:lastError})};
-}

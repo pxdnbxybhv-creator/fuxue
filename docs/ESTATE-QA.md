@@ -1,3 +1,5 @@
+> 此文档保留 V3 静态验证记录；V4 日历、性能及鱼获联测以 [V4说明](V4-CLOCK-FISHING.md) 和 [性能基准](PERFORMANCE-V4.md) 为准。
+
 # 宅院验收：可重跑，勿将模拟器当实机
 
 运行 `node tools/life-unit.mjs` 检查单一库存、原子扣除、游戏日、跨季与恢复。用 Node 和 Playwright Chromium 启动 `node tools/v3-check.mjs /tmp/fuxue-qa ipad` 或 `desktop` 检查完整项目子路径。可设置 `PLAYWRIGHT_MODULE` 和 `CHROMIUM_EXECUTABLE` 指向自己的测试工具。

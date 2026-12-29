@@ -7,7 +7,7 @@
 const WAVES = Object.freeze({
   stream: 'stream.mp3', brook:'brook.mp3', rain:'rain.mp3',
   night:'night.mp3', cicadas:'cicadas.mp3', wind:'wind.mp3',
-  bulbul:'bird-bulbul.mp3', huamei:'bird-huamei.mp3',
+  bulbul:'bird-bulbul.mp3', huamei:'bird-huamei.mp3', splashSmall:'splash-small.mp3', splashFish:'splash-fish.mp3',
   ...Object.fromEntries(Array.from({length:7},(_,i)=>['qin'+i,'qin-'+(i+1)+'.mp3']))
 });
 const ROOT = new URL('./assets/audio/',import.meta.url);
@@ -114,7 +114,12 @@ export function createSoundscape(){
   let enabled=false,muted=false,volume=.70,disposed=false,hidden=typeof document!=='undefined'&&document.hidden;
   let env={hour:14,weather:'clear',season:'winter'},weights=mixFor(env),ctxState='cold';
   let birdTimer=null,ambientStopTimer=null,birdSerial=0,scheduledBirds=new Set(),voiceStarts=0;
-  const buffers=new Map(),loading=new Map(),layers=new Map(),loopBuffers=new Map(),voices=new Map(),failed=new Set(),synthCache=new Map();
+  const buffers=new Map(),loading=new Map(),layers=new Map(),loopBuffers=new Map(),voices=new Map(),failed=new Set(),synthCache=new Map(),pendingLayers=new Set();
+  const paramTargets=new WeakMap(),effects=new Set();
+  let listenerX=NaN,listenerZ=NaN,listenerYaw=NaN,lastListenerAt=0,waterScale=1,waterPan=0,lastSplash=0,effectStarts=0;
+  function layerGain(key){return (weights[key]||0)*(key==='stream'||key==='brook'?waterScale:1);}
+  function layerPan(key){return key==='stream'||key==='brook'?clamp((PAN[key]||0)*.36+waterPan,-.85,.85):(PAN[key]||0);}
+
   const PAN={stream:-.27,brook:.16,rain:0,night:.18,cicadas:.36,wind:-.12};
   function emit(){
     if(typeof document==='undefined')return;
@@ -122,6 +127,9 @@ export function createSoundscape(){
   }
   function setParam(param,v,t=.15){
     if(!param||!ctx)return;
+    const old=paramTargets.get(param),eps=Math.abs(v)>10?.5:.0025;
+    if(old!==undefined&&Math.abs(old-v)<eps)return;
+    paramTargets.set(param,v);
     const at=ctx.currentTime;
     if(typeof param.cancelAndHoldAtTime==='function')param.cancelAndHoldAtTime(at);
     else {param.cancelScheduledValues(at);param.setValueAtTime(param.value,at);}
@@ -185,32 +193,58 @@ export function createSoundscape(){
   }
   async function updateLayer(key){
     if(!ctx||disposed)return;
-    const value=enabled&&!hidden?(weights[key]||0):0, had=layers.get(key);
+    const value=enabled&&!hidden?layerGain(key):0,had=layers.get(key);
     if(had){
-      clearTimeout(had.timer);had.timer=null;
-      setParam(had.gain.gain,value,.75);
-      if(value<=.0001)had.timer=setTimeout(()=>{if(!enabled||hidden||!(weights[key]>.0001))stopLayer(key);},3800);
+      const prev=had.target;
+      if(Math.abs(prev-value)>.001){had.target=value;setParam(had.gain.gain,value,.75);}
+      if(had.pan.pan)setParam(had.pan.pan,layerPan(key),.5);
+      if(value>.0001&&had.timer){clearTimeout(had.timer);had.timer=null;}
+      if(value<=.0001&&!had.timer){had.timer=setTimeout(()=>{had.timer=null;if(!enabled||hidden||!(layerGain(key)>.0001))stopLayer(key);},3800);}
       return;
     }
-    if(value<=.0001)return;
-    const original=loopBuffers.get(key)||await load(key);
-    if(!original||disposed||!enabled||hidden||!weights[key]||layers.has(key)||!ctx)return;
-    let b=loopBuffers.get(key);
-    if(!b){
-      b=seamless(ctx,original,key==='brook'?1.25:2.0);
-      loopBuffers.set(key,b);
-      // Avoid retaining both PCM copies for long ambience clips.
-      buffers.delete(key);
-    }
-    const source=ctx.createBufferSource();source.buffer=b;source.loop=true;
-    // tiny variations between restarts, never alter the bird or qin tuning.
-    source.playbackRate.value=random(.994,1.006);
-    const gain=ctx.createGain();gain.gain.value=0;
-    const pan=panner(PAN[key]||0);source.connect(gain);gain.connect(pan);pan.connect(ambient);
-    layers.set(key,{source,gain,pan,timer:null});
-    source.start(0,random(0,Math.max(0,b.duration-.1)));
-    setParam(gain.gain,weights[key],.75);
+    if(value<=.0001||pendingLayers.has(key))return;
+    pendingLayers.add(key);
+    try{
+      const original=loopBuffers.get(key)||await load(key);
+      if(!original||disposed||!enabled||hidden||!(layerGain(key)>.0001)||layers.has(key)||!ctx)return;
+      let b=loopBuffers.get(key);
+      if(!b){b=seamless(ctx,original,key==='brook'?1.25:2.0);loopBuffers.set(key,b);buffers.delete(key);}
+      const source=ctx.createBufferSource();source.buffer=b;source.loop=true;
+      source.playbackRate.value=random(.994,1.006);
+      const gain=ctx.createGain();gain.gain.value=0;
+      const pan=panner(layerPan(key));source.connect(gain);gain.connect(pan);pan.connect(ambient);
+      const target=layerGain(key);layers.set(key,{source,gain,pan,timer:null,target});
+      source.start(0,random(0,Math.max(0,b.duration-.1)));setParam(gain.gain,target,.75);
+    }finally{pendingLayers.delete(key);}
   }
+  /** World-local water sound; inexpensive 4 Hz updates and no audio calls while off. */
+  function setListener(position,yaw=0){
+    if(disposed||!position)return;
+    const x=Number(position.x??position[0]),z=Number(position.z??position[2]),a=Number(yaw)||0;
+    if(!Number.isFinite(x)||!Number.isFinite(z))return;
+    const now=performance.now();
+    if(now-lastListenerAt<240)return;
+    if(Number.isFinite(listenerX)&&Math.hypot(x-listenerX,z-listenerZ)<.35&&Math.abs(Math.sin((a-listenerYaw)/2))<.07)return;
+    lastListenerAt=now;listenerX=x;listenerZ=z;listenerYaw=a;
+    const nearX=clamp(x,-19.15,-5.42),distance=Math.abs(x-nearX);
+    const v=nearX-x;waterScale=.27+.73*Math.exp(-Math.pow(distance/8.5,1.5));
+    // Facing a water bank gives a gentle left/right image. Above the water it centres.
+    waterPan=Math.abs(v)<.7?0:Math.sign(v)*Math.cos(a)*.62;
+    if(ctx&&enabled&&!hidden){updateLayer('stream');updateLayer('brook');}
+  }
+  async function playSplash(kind){
+    if(!enabled||muted||volume<=0||hidden||!ctx||ctx.state!=='running'||disposed)return false;
+    const now=performance.now();if(now-lastSplash<220)return false;lastSplash=now;
+    const key=kind==='cast'||kind==='bite'?'splashSmall':'splashFish';
+    const b=await load(key);if(!b||disposed||!enabled||hidden||muted||ctx.state!=='running')return false;
+    const src=ctx.createBufferSource(),g=ctx.createGain(),pan=panner(waterPan*.38);
+    src.buffer=b;src.playbackRate.value=random(.91,1.09);g.gain.value=kind==='cast'?.44:kind==='bite'?.22:.55;
+    src.connect(g);g.connect(pan);pan.connect(master);
+    const rec={src,g,pan};effects.add(rec);
+    src.onended=()=>{effects.delete(rec);try{src.disconnect();g.disconnect();pan.disconnect();}catch{}};
+    src.start();effectStarts++;return true;
+  }
+  function onFishing(evt){const type=evt?.detail?.type;if(['cast','bite','land','release'].includes(type))playSplash(type);}
   function clearBirdTimer(){clearTimeout(birdTimer);birdTimer=null;++birdSerial;}
   function stopBirds(){
     clearBirdTimer();
@@ -263,9 +297,9 @@ export function createSoundscape(){
       applyEnvironment(true);
     }
   }
-  if(typeof document!=='undefined')document.addEventListener('visibilitychange',onVisibility);
+  if(typeof document!=='undefined'){document.addEventListener('visibilitychange',onVisibility);document.addEventListener('fuxue:fishing-action',onFishing);}
   function getState(){return {supported:!!AC,enabled,muted,volume,audible:!!ctx&&ctxState==='running'&&!muted&&volume>0,
-    context:ctxState,environment:{...env},mix:{...weights},loaded:[...new Set([...buffers.keys(),...loopBuffers.keys()])],activeLayers:[...layers.keys()],errors:[...failed],qinNotes:voiceStarts};}
+    context:ctxState,environment:{...env},mix:{...weights},loaded:[...new Set([...buffers.keys(),...loopBuffers.keys()])],activeLayers:[...layers.keys()],errors:[...failed],qinNotes:voiceStarts,waterScale,waterPan,effectStarts};}
   async function setEnabled(on){
     if(disposed)return false;
     enabled=!!on;clearTimeout(ambientStopTimer);
@@ -274,7 +308,7 @@ export function createSoundscape(){
       emit();return true;
     }
     if(!makeContext()){enabled=false;emit();return false;}
-    const ready=unlock();applyEnvironment(true);
+    const ready=unlock();applyEnvironment(true);load('splashSmall');load('splashFish');
     const ok=await ready;
     if(ok){if(enabled&&!hidden)applyEnvironment();}
     else if(enabled&&ctx?.state!=='running'){enabled=false;applyEnvironment();}
@@ -283,10 +317,11 @@ export function createSoundscape(){
   function setVolume(v){if(Number.isFinite(+v))volume=clamp(+v);if(ctx)setParam(master.gain,muted?0:volume,.09);emit();return volume;}
   function setMuted(v){muted=!!v;if(ctx)setParam(master.gain,muted?0:volume,.08);emit();return muted;}
   function setEnvironment(next={}){
-    if(Number.isFinite(+next.hour))env.hour=((+next.hour%24)+24)%24;
-    if(['clear','cloudy','rain','snow','fog'].includes(next.weather))env.weather=next.weather;
-    if(['spring','summer','autumn','winter'].includes(next.season))env.season=next.season;
-    applyEnvironment();emit();return {...env};
+    const hour=next.hour!==null&&next.hour!==undefined&&Number.isFinite(+next.hour)?((+next.hour%24)+24)%24:env.hour;
+    const weather=['clear','cloudy','rain','snow','fog'].includes(next.weather)?next.weather:env.weather;
+    const season=['spring','summer','autumn','winter'].includes(next.season)?next.season:env.season;
+    if(Math.abs(hour-env.hour)<.0001&&weather===env.weather&&season===env.season)return {...env};
+    env={hour,weather,season};applyEnvironment();emit();return {...env};
   }
   function prepareQin(){
     if(!makeContext())return Promise.resolve(false);
@@ -339,9 +374,9 @@ export function createSoundscape(){
   function dispose(){
     if(disposed)return;disposed=true;enabled=false;
     clearTimeout(ambientStopTimer);clearBirdTimer();
-    if(typeof document!=='undefined')document.removeEventListener('visibilitychange',onVisibility);
-    if(ctx){stopBirds();stopQin();for(const k of [...layers.keys()])stopLayer(k);ctx.close().catch(()=>{});}
+    if(typeof document!=='undefined'){document.removeEventListener('visibilitychange',onVisibility);document.removeEventListener('fuxue:fishing-action',onFishing);}
+    if(ctx){stopBirds();stopQin();for(const e of effects)try{e.src.stop();}catch{}effects.clear();for(const k of [...layers.keys()])stopLayer(k);ctx.close().catch(()=>{});}
     buffers.clear();loopBuffers.clear();synthCache.clear();loading.clear();ctx=null;ctxState='closed';
   }
-  return {setEnabled,setVolume,setMuted,setEnvironment,prepareQin,playQin,bendQin,stopQin,getState,dispose};
+  return {setEnabled,setVolume,setMuted,setEnvironment,setListener,playSplash,prepareQin,playQin,bendQin,stopQin,getState,dispose};
 }

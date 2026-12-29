@@ -19,3 +19,5 @@ Natural recordings: trimmed, band-limited, loudness-matched, lightly peak-limite
 The in-browser room impulse response and immediate-response single-note synthesis in `audio.js` are original procedural sounds written for this project. Note pitch shift, modeling, time-varying ambience level and the local modal are produced entirely on the user's device. No user recording, upload, tracking, or network delivery occurs.
 
 License information checked against the original file descriptions on Wikimedia Commons, 2026-12-29.
+
+V4 fishing water effects: `splash-small.mp3` and `splash-fish.mp3` are isolated short water-entry transients edited from [Bathtub water splashes.ogg](https://commons.wikimedia.org/wiki/File:Bathtub_water_splashes.ogg), by gradha (Grzegorz Adam Hankiewicz), 2009-07-23, PDSounds record #775, explicitly released into the public domain by its author. Trimmed, lightly filtered, leveled and faded; no music or animal recordings. Original source is an actual water splash, interpreted as fishing water contact in this fictional scene.
