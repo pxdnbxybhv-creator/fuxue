@@ -6,6 +6,7 @@
 <meta property="og:title" content="拂雪 · 江南书房"><meta property="og:description" content="移步冬窗，细看青花，取一册古书置于案上。"><meta property="og:type" content="website"><meta property="og:image" content="https://pxdnbxybhv-creator.github.io/fuxue/assets/preview/study.jpg"><meta property="og:image:alt" content="拂雪实时书房：花窗、冬庭、画轴、书案与青花茶具。">
 <title>拂雪 · 江南书房</title><link rel="icon" href="./favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./app.css"><link rel="stylesheet" href="./engine.css">
+<link rel="stylesheet" href="./qin.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head><body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
@@ -18,19 +19,24 @@
 <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.8 8.7a2.4 2.4 0 0 1 4.7.4c0 1.8-2.5 1.9-2.5 4M12 16.7v.2"/></symbol>
 <symbol id="i-arrow" viewBox="0 0 24 24"><path d="m8 6 6 6-6 6"/></symbol>
 <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5m0 6v5h-5M4 15v5h5"/></symbol>
+<symbol id="i-climate" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3.5"/><path d="M9 2v2m0 10v2M2 9h2m10 0h2M4 4l1.5 1.5m7 7L14 14m-9.5 2L3 17m14-13-2 2m-4 12c1.7-2 3.1-1.8 5.1-.6 2 1.2 3.6.6 5.4-.9M9 21c3.2-2 4.5-.7 6.4 0 2.1.7 3.6.2 5.4-1"/></symbol>
+<symbol id="i-arts" viewBox="0 0 24 24"><path d="m14 3 5 4L9 19 5 20l1-4L17 4M3 22c2-2 3 1 5-1m7-3h6m-5 3h4"/></symbol>
+<symbol id="i-immerse" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M6 15l3-4 3 3 3-5 3 6"/><circle cx="9" cy="8" r=".7"/></symbol>
 </defs></svg>
 <div id="stage" aria-label="拂雪三维书房"></div>
 <main id="shell" aria-label="书房控制台">
-<header class="identity"><span class="brand-seal" aria-hidden="true"><svg><use href="#i-seal"/></svg></span><div><h1>拂雪</h1><p>江南书房</p></div></header>
-<div class="top-actions"><button class="round" id="help" aria-label="操作说明" title="操作说明"><svg><use href="#i-help"/></svg></button><button class="round" id="settings" aria-label="画面设置" title="画面设置"><svg><use href="#i-sliders"/></svg></button></div>
+<header class="identity"><button id="room-menu" type="button" aria-label="打开书房手记" aria-controls="room-tray" aria-expanded="false" title="书房手记"><span class="brand-seal" aria-hidden="true">拂<br>雪</span><span class="menu-name">手记</span></button></header>
+<div id="room-tray" hidden><div class="tray-heading"><span>拂雪</span><small>居中手记</small></div>
+<div class="top-actions"><button class="round clean-screen" id="immerse" aria-label="净屏入境" title="净屏入境"><svg><use href="#i-immerse"/></svg><span>净屏</span></button><button class="round" id="help" aria-label="操作说明" title="操作说明"><svg><use href="#i-help"/></svg></button><button class="round" id="settings" aria-label="画面设置" title="画面设置"><svg><use href="#i-sliders"/></svg></button></div>
 <nav class="dock" aria-label="书房导览">
 <button id="views" aria-haspopup="dialog"><svg><use href="#i-view"/></svg><span>移步</span></button><i></i>
 <button id="shelf"><svg><use href="#i-book"/></svg><span>藏书</span></button><i></i>
 <button id="tea"><svg><use href="#i-tea"/></svg><span>茶席</span></button>
-</nav><div id="note" role="status" aria-live="polite"></div>
+<i></i><button id="arts" aria-haspopup="dialog"><svg><use href="#i-arts"/></svg><span>四艺</span></button><i></i><button id="environment" aria-haspopup="dialog"><svg><use href="#i-climate"/></svg><span>时令</span></button>
+</nav></div><div id="note" role="status" aria-live="polite"></div>
 </main>
 <div id="startup" aria-live="polite"><div><svg class="opening-seal" aria-hidden="true"><use href="#i-seal"/></svg><h2>拂雪</h2><p>启扉入室</p><span class="progress"></span></div></div>
-<dialog id="panel" aria-labelledby="panel-title"><div class="panel-bar"><span class="chapter">拂雪 · 书房手记</span><button id="panel-close" aria-label="关闭"><svg><use href="#i-close"/></svg></button></div><h2 id="panel-title"></h2><div id="panel-body"></div></dialog>
+<dialog id="panel" aria-labelledby="panel-title"><div class="panel-bar"><span class="chapter">拂雪手记</span><button id="panel-close" aria-label="关闭"><svg><use href="#i-close"/></svg></button></div><h2 id="panel-title"></h2><div id="panel-body"></div></dialog>
 <div id="fallback" hidden><section><p class="chapter">拂雪 · 兼容模式</p><h2>书仍在架上</h2><p id="fallback-text">此浏览器暂不能呈现三维书房。你仍可打开藏书，翻阅原文。</p><div><button id="fallback-books">打开藏书</button><button id="reload">重新载入</button></div></section></div>
 <noscript>此书房需要启用 JavaScript。请开启 JavaScript 后重新载入。</noscript>
 <script type="module" src="./main.js"></script>

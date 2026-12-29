@@ -1,0 +1,119 @@
+/* 拂雪 · 抚琴。Native dialog is keyboard navigable and touch-safe. */
+.fxq-dialog {
+  width:min(94vw,920px);max-width:none;
+  max-height:calc(100dvh - 24px);padding:0;border:1px solid rgba(194,172,123,.29);
+  border-radius:15px;background:#162420;color:#ecdfc4;
+  box-shadow:0 26px 110px #050b08a8;
+  font-family:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC",Georgia,serif;
+  font-size:14px;overflow:auto;overscroll-behavior:contain;
+}
+.fxq-dialog::backdrop {background:rgba(4,10,8,.77);backdrop-filter:blur(5px)}
+.fxq-dialog:not([open]) {display:none}
+.fxq-shell {padding:clamp(15px,3vw,30px);background:
+ radial-gradient(ellipse at 25% 0%,#2d3d2e50,transparent 65%),
+ linear-gradient(135deg,#1e2e28,#121f1e 80%);border-radius:inherit}
+.fxq-header,.fxq-description,.fxq-foot {display:flex;align-items:center;justify-content:space-between;gap:16px}
+.fxq-header {border-bottom:1px solid #a6905650;padding-bottom:16px;margin-bottom:16px}
+.fxq-heading{display:flex;align-items:center;gap:12px}
+.fxq-seal {width:38px;height:38px;display:grid;place-items:center;border:1px solid #be856c;border-radius:2px;color:#e8c0a3;background:#8d352f;font-size:25px;box-shadow:inset 0 0 0 2px #8d352f,inset 0 0 0 3px #cc918880}
+.fxq-kicker {font-size:10px;letter-spacing:.2em;color:#c8b384;margin:0 0 3px}
+.fxq-header h2 {font-size:clamp(24px,3.7vw,37px);letter-spacing:.15em;font-weight:500;margin:0;line-height:1}
+.fxq-header h2 small {font-size:14px;letter-spacing:.14em;color:#afad89}
+.fxq-close,.fxq-techniques button {font:inherit;color:inherit;border:1px solid #b39f6d6b;background:#c3ad6e0d;border-radius:6px;cursor:pointer}
+.fxq-close {min-height:44px;padding:9px 13px;white-space:nowrap;color:#d7cba9}
+.fxq-close span{font-family:sans-serif;padding-left:8px;font-size:18px}
+.fxq-close:hover,.fxq-techniques button:hover {background:#c5ae5e21}
+.fxq-dialog button:focus-visible,.fxq-dialog input:focus-visible {outline:2px solid #d8c17b;outline-offset:3px}
+.fxq-description{font-size:12px;color:#bea97d;margin-bottom:11px}
+.fxq-description strong{font-size:15px;font-weight:500;color:#f3dfb8}
+.fxq-pitch-copy{font-family:Georgia,serif;white-space:nowrap;letter-spacing:.08em;color:#c9c4a8}
+.fxq-play {
+  position:relative;
+  padding:35px clamp(35px,7.5%,82px) 27px;
+  margin:0 -4px;
+  border-radius:23% 5px 8px 16% / 6% 15% 10% 7%;
+  border:1px solid #826043;
+  background:
+    radial-gradient(ellipse at 45% 8%,#925d3f44,transparent 51%),
+    radial-gradient(ellipse at 55% 100%,#0b0806aa,transparent 65%),
+    repeating-linear-gradient(1deg,#281b1500 0px,#c3976410 1px,#2018110b 3px,#15141100 5px),
+    linear-gradient(164deg,#452922,#1b1711 31%,#251a16 63%,#402923 100%);
+  box-shadow:inset 0 2px 3px #e2c6a845,inset 0 -9px 20px #130e0bc0,0 13px 24px #090e0b94;
+  overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none
+}
+.fxq-jaw {position:absolute;top:20px;bottom:22px;width:12px;background:linear-gradient(90deg,#1b0c08,#b68a5872 45%,#382217 70%,#180e0a);border-radius:7px;box-shadow:2px 1px 4px #0008;pointer-events:none}
+.fxq-jaw-left {left:calc(clamp(35px,7.5%,82px) - 6px)}
+.fxq-jaw-right {right:calc(clamp(35px,7.5%,82px) - 6px)}
+.fxq-hui {position:absolute;top:10px;left:clamp(35px,7.5%,82px);right:clamp(35px,7.5%,82px);height:24px;pointer-events:none}
+.fxq-hui span {position:absolute;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px}
+.fxq-hui i {display:block;width:6px;height:6px;border-radius:50%;box-shadow:0 0 1px #f5ead6;background:radial-gradient(circle at 30% 30%,#fcfff2,#b1b4a0 50%,#7c7b68);border:.5px solid #c0b3a4}
+.fxq-hui small{font:9px Georgia,serif;color:#b5a18a}
+.fxq-strings {position:relative;display:grid;grid-template-rows:repeat(7,minmax(32px,1fr));height:clamp(245px,36vh,325px);isolation:isolate;touch-action:none}
+.fxq-string {
+  position:relative;display:block;width:100%;height:100%;margin:0;padding:0;border:0;
+  color:#d0c4a6;background:transparent;cursor:crosshair;touch-action:none;
+  -webkit-tap-highlight-color:transparent;
+}
+.fxq-string:hover,.fxq-string:focus-visible {background:#dfbe7a0c;border-radius:4px}
+.fxq-wire {
+  position:absolute;display:block;left:0;right:0;top:50%;height:var(--fxq-weight);
+  transform:translateY(-50%);transform-origin:center;background:linear-gradient(#ffedd1,#d0b69a 45%,#8b7765);
+  box-shadow:0 1px 1px #000c,0 -1px 1px #d8cab821;pointer-events:none
+}
+.fxq-string-name,.fxq-string-note {position:absolute;top:50%;transform:translateY(-50%);font:12px Georgia,"Songti SC","STSong",serif;letter-spacing:.04em;pointer-events:none}
+.fxq-string-name{right:calc(100% + 12px);display:flex;align-items:center;gap:3px}
+.fxq-string-name b {font-weight:500;color:#d6c3a1;font-family:"Songti SC","STSong",serif}
+.fxq-string-name small{color:#a99479;font-size:9px}
+.fxq-string-note {left:calc(100% + 13px);color:#c4b698}
+.fxq-touch {opacity:0;position:absolute;top:50%;width:16px;height:16px;border-radius:50%;background:#f6d4a4;transform:translate(-50%,-50%);box-shadow:0 0 15px #e7bf87;pointer-events:none}
+.fxq-string.vibrating .fxq-wire{background:#fff0ca;box-shadow:0 0 5px #ffe3a76b;animation:fxq-twang 590ms ease-out}
+.fxq-string.vibrating .fxq-touch{animation:fxq-touch 670ms ease-out}
+@keyframes fxq-twang {0%,100%{transform:translateY(-50%)}8%{transform:translateY(-4px)}16%{transform:translateY(3px)}25%{transform:translateY(-3px)}33%{transform:translateY(2px)}43%{transform:translateY(-1.5px)}58%{transform:translateY(1px)}}
+@keyframes fxq-touch {0%{opacity:.8;transform:translate(-50%,-50%) scale(.55)}22%{opacity:.48;transform:translate(-50%,-50%) scale(1)}100%{opacity:0;transform:translate(-50%,-50%) scale(1.9)}}
+.fxq-bridge-caption {position:absolute;left:5%;bottom:7px;color:#8f7b65;font-size:9px;letter-spacing:.16em;pointer-events:none}
+.fxq-bridge-caption.right {left:auto;right:5%}
+.fxq-position-marker {position:absolute;top:0;bottom:0;left:50%;width:1px;pointer-events:none;opacity:.72;display:none;background:linear-gradient(transparent,#f6c88f 9%,#fed49f 91%,transparent);box-shadow:0 0 6px #eac17c55;transform:translateX(-50%)}
+.fxq-dialog[data-mode="pressed"] .fxq-position-marker,.fxq-dialog[data-mode="harmonic"] .fxq-position-marker {display:block}
+.fxq-techniques {display:flex;gap:9px;justify-content:center;margin:24px 0 10px}
+.fxq-techniques button {min-height:44px;min-width:86px;padding:8px 20px;letter-spacing:.13em;color:#cfc29c}
+.fxq-techniques button[aria-pressed=true] {background:#d6be7b;color:#1b241b;border-color:#e1c68a;box-shadow:0 3px 9px #0c110d55}
+.fxq-meta {display:flex;align-items:center;justify-content:space-between;gap:16px}
+.fxq-guidance {font-size:13px;line-height:1.65;margin:4px 0 12px;color:#d3c4a1;max-width:64ch}
+.fxq-position {display:flex;gap:8px;align-items:center;flex-shrink:0;white-space:nowrap;color:#c9bb93;font-size:12px}
+.fxq-position[hidden]{display:none}
+.fxq-position input {accent-color:#d2b56d;width:clamp(85px,20vw,150px)}
+.fxq-position output {min-width:52px}
+.fxq-foot {margin-top:7px;border-top:1px solid #ab94583b;padding-top:13px;gap:10px;font-size:12px;line-height:1.5;color:#b7ab89}
+.fxq-sound-note{color:#d9c89a}
+.fxq-credit{color:#9a987e;font-size:10px;line-height:1.5;margin:7px 0 0}
+@media (max-width:620px) {
+  .fxq-header{padding-bottom:10px;margin-bottom:12px}
+  .fxq-header h2{font-size:25px}
+  .fxq-seal{width:34px;height:34px}
+  .fxq-pitch-copy{display:none}
+  .fxq-hui small{display:none}
+  .fxq-hui i{width:5px;height:5px}
+  .fxq-play{padding-top:25px}
+  .fxq-strings{height:clamp(238px,36vh,287px)}
+  .fxq-string-name{right:calc(100% + 8px)}
+  .fxq-string-note{left:calc(100% + 9px);font-size:11px}
+  .fxq-techniques{margin:19px 0 8px}
+  .fxq-techniques button{min-width:73px;padding:8px 13px}
+  .fxq-meta,.fxq-foot{flex-wrap:wrap}
+  .fxq-guidance{margin-bottom:4px}
+  .fxq-position{margin-bottom:8px}
+}
+@media (max-height:560px) and (orientation:landscape) {
+  .fxq-shell{padding:13px 20px}
+  .fxq-header{padding-bottom:8px;margin-bottom:7px}
+  .fxq-header h2{font-size:25px}
+  .fxq-play{padding-top:25px;padding-bottom:15px}
+  .fxq-hui{top:7px}
+  .fxq-strings{height:clamp(167px,38vh,210px);grid-template-rows:repeat(7,minmax(24px,1fr))}
+  .fxq-techniques{margin:12px 0 4px}
+  .fxq-techniques button{min-height:38px}
+  .fxq-guidance{margin:2px 0 3px}
+  .fxq-foot{margin-top:4px;padding-top:7px}
+  .fxq-credit{display:none}
+}
+@media (prefers-reduced-motion:reduce){.fxq-string.vibrating .fxq-wire,.fxq-string.vibrating .fxq-touch{animation:none}}

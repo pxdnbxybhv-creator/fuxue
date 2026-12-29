@@ -3,15 +3,15 @@ export async function verifyReader(pg,click,evidence,assert,shot){
  const state=()=>pg.evaluate(()=>window.__fuxue.books.getState());
  await click(pg.locator('.fxb-catalog-entry[data-book="chajing"]'));await pg.waitForFunction(()=>window.__fuxue.books.getState().ready);
  let s=await state();assert(s.id==='chajing'&&s.mode==='hand','book physically picked up from shelf into hand');
- await click(pg.locator('[data-act="place"]'));s=await state();assert(s.mode==='desk','physical book placed on desk');
- await click(pg.locator('[data-act="read"]'));await pg.waitForTimeout(200);s=await state();assert(s.reading,'opened readable desk edition');
+ await click(pg.locator('.fxb-root [data-act="place"]'));s=await state();assert(s.mode==='desk','physical book placed on desk');
+ await click(pg.locator('.fxb-root [data-act="read"]'));await pg.waitForTimeout(200);s=await state();assert(s.reading,'opened readable desk edition');
  const leaf=pg.locator('.fxb-right .fxb-paper'),content=await leaf.innerText();assert(content.trim().length>5,'authentic readable text rendered');
- const start=await state();await click(pg.locator('[data-act="next"]'));await pg.waitForFunction(()=>window.__fuxue.books.getState().ready);
+ const start=await state();await click(pg.locator('.fxb-root [data-act="next"]'));await pg.waitForFunction(()=>window.__fuxue.books.getState().ready);
  s=await state();assert(s.ch!==start.ch||s.offset!==start.offset,'next page changed chapter or text position');
  await shot('read');
- await click(pg.locator('[data-act="prev"]'));await pg.waitForFunction(()=>window.__fuxue.books.getState().ready);
- await click(pg.locator('[data-act="close"]'));await click(pg.locator('[data-act="place"]'));s=await state();assert(s.mode==='hand','book brought back from desk to hand');
- await click(pg.locator('[data-act="return"]'));s=await state();assert(s.mode==='shelf'&&!s.id,'book returned to original shelf');
+ await click(pg.locator('.fxb-root [data-act="prev"]'));await pg.waitForFunction(()=>window.__fuxue.books.getState().ready);
+ await click(pg.locator('.fxb-root [data-act="close"]'));await click(pg.locator('.fxb-root [data-act="place"]'));s=await state();assert(s.mode==='hand','book brought back from desk to hand');
+ await click(pg.locator('.fxb-root [data-act="return"]'));s=await state();assert(s.mode==='shelf'&&!s.id,'book returned to original shelf');
  evidence.reader={verified:'茶經',charactersVisible:content.replace(/\s/g,'').length,restored:s.mode};
 }
 
@@ -41,11 +41,26 @@ export async function verifyWorldPick(pg,click,evidence,assert,kind,desktop){
  if(kind==='book'){
    await pg.waitForFunction(()=>window.__fuxue.books.getState().mode==='hand',null,{timeout:8000});
    const actual=await pg.evaluate(()=>window.__fuxue.books.getState().id);assert(actual===p.id,'tap/mouse raycast picked the intended 3D book');
-   await click(pg.locator('[data-act="return"]'));
+   await click(pg.locator('.fxb-root [data-act="return"]'));
  }else{
+   if(await pg.evaluate(()=>!!window.__fuxue.placement)){
+    await pg.waitForFunction(()=>window.__fuxue.placement.getState().held?.type==='tea',null,{timeout:15000});
+    assert(await pg.evaluate(()=>window.__fuxue.placement.getState().held.id==='qinghua-pot'),'direct physical pickup attaches the actual teapot');
+    await click(pg.locator('.fxp-held [data-placement=inspect]'));
+   }
    await pg.waitForFunction(()=>window.__fuxue.panelMode==='tea',null,{timeout:8000});
    const d=await pg.locator('.object-copy').innerText();assert(d.length>10,'tap/mouse raycast opened an actual tea vessel description');
    await click(pg.locator('#panel-close'));
+   if(await pg.evaluate(()=>!!window.__fuxue.placement)){
+    const a=await pg.evaluate(()=>window.__fuxue.placement.getState().held.yaw);await click(pg.locator('.fxp-held [data-placement=rotate]'));
+    assert(Math.abs((await pg.evaluate(()=>window.__fuxue.placement.getState().held.yaw))-a)>.1,'picked-up teapot rotates');
+    await pg.evaluate(()=>window.__fuxue.visit('desk')); // move only the camera for an unambiguous test surface
+    const dest=await pg.evaluate(async()=>{const T=await import('three'),e=__fuxue.engine;e.camera.updateMatrixWorld();const p=new T.Vector3(-.43,.80,-.56).project(e.camera),b=e.renderer.domElement.getBoundingClientRect();return [b.left+(1+p.x)*b.width/2,b.top+(1-p.y)*b.height/2]});
+    if(desktop)await pg.mouse.click(...dest);else await pg.touchscreen.tap(...dest);
+    await pg.waitForFunction(()=>!window.__fuxue.placement.isHolding(),null,{timeout:15000});
+    const to=await pg.evaluate(()=>window.__fuxue.placement.getState().tea.find(t=>t.id==='qinghua-pot'));
+    assert(Math.abs(to.position[0]+.43)<.04&&Math.abs(to.position[2]+.56)<.04,'arbitrary tapped desk location receives the rotated teapot');
+   }
  }
  (evidence.picks??={})[kind]=p.id;
 }

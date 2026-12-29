@@ -1,5 +1,6 @@
 // 拂雪 | 江南冬日书斋。Coordinates and dimensions in metres. Static batches preserve iPad GPU budget.
 import * as THREE from 'three';
+import { buildWatertown } from './exterior.js';
 
 export function buildRoom(scene) {
   const room = new THREE.Group(); room.name = '拂雪 · 书斋建筑'; scene.add(room);
@@ -18,7 +19,7 @@ export function buildRoom(scene) {
   const pale=std({map:elm,bumpMap:elmH,bumpScale:.0006,color:0xffe2b2,roughness:.48});
   const wall=std({map:lime,bumpMap:stoneH,bumpScale:.0009,roughness:.91});
   const frameStone=std({map:stone,bumpMap:stoneH,bumpScale:.0017,color:0xe1ddd0,roughness:.78});
-  const tile=std({map:stone,bumpMap:stoneH,bumpScale:.00115,roughness:.73});
+  const plank=std({map:tex('floor.webp'),bumpMap:tex('floor-height.webp',false),roughnessMap:tex('floor-rough.webp',false),bumpScale:.0007,roughness:.97,metalness:0});
   const black=std({color:0x3a3530,roughness:.86}),brass=std({color:0xa88a55,roughness:.4,metalness:.68});
   const fiber=std({map:paper,color:0x7d7663,roughness:.96}),silk=std({map:paper,color:0xa69d78,roughness:.74});
   const shoji=std({map:paper,emissive:new THREE.Color(0xffecd2),emissiveMap:paper,emissiveIntensity:.33,roughness:1,side:THREE.DoubleSide});
@@ -39,10 +40,11 @@ export function buildRoom(scene) {
         if(axis==='x'){u=(ny>nz?lz:ly)*3.6;v=lx*.65;}
         else if(axis==='z'){u=(nx>ny?ly:lx)*3.6;v=lz*.65;}
         else{u=(nx>nz?lz:lx)*3.6;v=ly*.65;}
-      }else if(kind==='brick'){u=lx*1.10;v=lz*1.10;}
+      }else if(kind==='floor'){u=lx*3.15;v=lz*.67;}else if(kind==='brick'){u=lx*1.10;v=lz*1.10;}
       else if(kind==='wall'){u=(Math.abs(norm.x)>Math.abs(norm.z)?z:x)*.72;v=y*.72;}
       else if(kind==='paper'){u=(Math.abs(norm.x)>Math.abs(norm.z)?z:x)*1.3;v=y*1.3;}
       if(kind!=='picture'){u+=off[0];v+=off[1];}b.uv.push(u,v);
+      if(kind==='floor'){const [w,d,slot,flip]=opt.boardUV;const cu=.5+lx/w*.92,cv=.5+lz/d*(flip?-.94:.94);(b.scanUV??=[]).push((slot+cu)/8,cv);}
       const f=kind==='brick' ? (0.88+.12*Math.min(1,Math.max(0,Math.min(4.4-Math.abs(x),3.2-Math.abs(z)))/.7)) :kind==='wall'?0.89+.11*Math.min(1,Math.max(0,y)/.94):1;
       b.c.push(col[0]*f,col[1]*f,col[2]*f);
     }
@@ -76,27 +78,39 @@ export function buildRoom(scene) {
     const q=new THREE.Quaternion().setFromAxisAngle(up,ry);
     put(new THREE.PlaneGeometry(w,h),new V(x,y,z),mat,{kind,q,cast:false,off});
   }
-  // Suzhou blue-gray fired pavers: real mortar joints, worn upper arrises, varied kiln firing.
+  // Hand-laid hardwood, alternating board widths with natural offset end joints,
+  // tiny longitudinal gaps and eased arrises. The grain runs along the timber,
+  // never over the seams; small tint differences emulate individual old planks.
   box(0,-.048,0,8.84,.081,6.45,black,{cast:false});
-  const NX=16,NZ=12,ww=8.8/NX,dd=6.4/NZ;
-  function paver(w,d){
-    const wx=w/2,dz=d/2,be=.0037;const rings=[[-wx,-dz],[wx,-dz],[wx,dz],[-wx,dz]];
+  function board(w,d){
+    const wx=w/2,dz=d/2,be=.00165;const rings=[[-wx,-dz],[wx,-dz],[wx,dz],[-wx,dz]];
     const p=[],uv=[],ix=[];function quad(v){const k=p.length/3;for(const u of v){p.push(...u);uv.push(u[0],u[2]);}ix.push(k,k+2,k+1,k,k+3,k+2);}
-    const outer=rings.map(([x,z])=>[x,-.005,z]),inner=rings.map(([x,z])=>[x-Math.sign(x)*be,0,z-Math.sign(z)*be]);quad(inner);
+    const outer=rings.map(([x,z])=>[x,-.0036,z]),inner=rings.map(([x,z])=>[x-Math.sign(x)*be,0,z-Math.sign(z)*be]);quad(inner);
     for(let i=0;i<4;i++){const j=(i+1)%4;quad([outer[i],outer[j],inner[j],inner[i]]);}
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(ix);g.computeVertexNormals();return g;
   }
-  for(let iz=0;iz<NZ;iz++)for(let ix=0;ix<NX;ix++){
-    const v=.87+rng()*.23,h=(rng()-.5)*.001;
-    put(paver(ww-.0033,dd-.0033),new V(-4.4+(ix+.5)*ww,h,-3.2+(iz+.5)*dd),tile,{kind:'brick',tint:[v*(.985+rng()*.025),v,v*(.98+rng()*.027)],cast:false});
+  let x=-4.40,row=0;
+  while(x<4.399){
+    let w=Math.min(4.40-x,.194+rng()*.094);
+    if(4.40-x-w<.105)w=4.40-x;
+    let z=-3.2,j=0;
+    const a=0.78+(row%3)*.54+rng()*.20;
+    while(z<3.199){
+      let d=Math.min(3.2-z,j===0?a:1.58+rng()*1.31);
+      if(3.2-z-d<.37)d=3.2-z;
+      const k=.916+.17*rng(),warm=(rng()-.5)*.045;
+      const wallWear=.96+.04*Math.min(1,Math.max(0,Math.min(4.4-Math.abs(x),3.2-Math.abs(z+d*.5)))/.8);
+      put(board(w-.0014,d-.0015),new V(x+w/2,(rng()-.5)*.00075,z+d/2),plank,{kind:'floor',boardUV:[w,d,(row*3+j*5)%8,(row+j)%2],tint:[k*wallWear*(1+warm),k*wallWear,k*wallWear*(1-warm)],cast:false});
+      z+=d;j++;
+    }x+=w;row++;
   }
   // Plaster built as separate panels. Open left wall admits real light through the screen, rather than through opaque walls.
   box(0,1.75,-3.245,8.86,3.52,.092,wall,{kind:'wall',cast:false});
   box(0,1.75,3.245,8.86,3.52,.092,wall,{kind:'wall',cast:false});
   box(4.445,1.75,0,.092,3.52,6.43,wall,{kind:'wall',cast:false});
-  box(-4.44,.495,0,.09,.99,6.43,wall,{kind:'wall'});
+  box(-4.44,.36,0,.09,.72,6.43,wall,{kind:'wall'});
   box(-4.44,3.22,0,.09,.57,6.43,wall,{kind:'wall'});
-  for(const z of [-2.994,2.994])box(-4.44,1.96,z,.09,1.97,.43,wall,{kind:'wall'});
+  for(const z of [-2.994,2.994])box(-4.44,1.83,z,.09,2.23,.43,wall,{kind:'wall'});
   // Dark hanging skirting/polished stone plinths deliberately set off from wall/floor.
   for(const z of [-3.165,3.165]){box(0,.087,z,8.78,.172,.066,frameStone,{kind:'wall',cast:false});member(0,.189,z,8.8,.032,.077,dark,'x',.004,.82);}
   for(const x of [-4.365,4.365]){box(x,.088,0,.066,.174,6.4,frameStone,{kind:'wall',cast:false});member(x,.189,0,.076,.032,6.36,dark,'z',.004,.82);}
@@ -124,23 +138,23 @@ export function buildRoom(scene) {
   for(const x of [-3,-1.52,0,1.52,3]){member(x,3.414,0,.139,.14,6.36,timber,'z',.009,.87);member(x,3.332,0,.101,.024,6.30,dark,'z',.004);}
   for(let i=0;i<10;i++)member(0,3.46,-2.96+i*.658,8.68,.056,.048,dark,'x',.004,.99,false);
   // Western '步步锦' lattice; two open-light bays, two fibrous paper backing panels.
-  const wx=-4.33, zMin=-2.76,zMax=2.76, wy0=1.01,wy1=2.94;
+  const wx=-4.33, zMin=-2.76,zMax=2.76, wy0=.78,wy1=2.94;
   member(wx,wy0,0,.246,.093,5.68,timber,'z',.008); member(wx+.012,wy0+.066,0,.118,.038,5.64,dark,'z',.004);
   member(wx,wy1,0,.153,.106,5.67,timber,'z',.009);member(wx,2.662,0,.095,.054,5.57,dark,'z',.004);
-  for(let j=0;j<=4;j++){let z=zMin+j*(zMax-zMin)/4;member(wx,1.981,z,.110,1.96,j===0||j===4?.095:.071,timber,'y',.005);}
+  for(let j=0;j<=4;j++){let z=zMin+j*(zMax-zMin)/4;member(wx,1.862,z,.110,2.18,j===0||j===4?.095:.071,timber,'y',.005);}
   for(let j=0;j<4;j++){
     const z0=zMin+j*1.38+.07,z1=zMin+(j+1)*1.38-.07,zc=(z0+z1)/2;
     const xb=wx-.023;
-    for(const z of [z0,z1])member(xb,1.86,z,.04,1.52,.036,pale,'y',.0024,.90);
-    for(const y of [1.107,2.606]) member(xb,y,zc,.042,.037,z1-z0+.035,pale,'z',.0026,.92);
-    if(j===0||j===3)paintedPlane(wx-.095,1.86,zc,z1-z0,1.50,shoji,Math.PI/2,'paper');
+    for(const z of [z0,z1])member(xb,1.732,z,.04,1.76,.036,pale,'y',.0024,.90);
+    for(const y of [.850,2.606]) member(xb,y,zc,.042,.037,z1-z0+.035,pale,'z',.0026,.92);
+    if(j===0||j===3)paintedPlane(wx-.095,1.728,zc,z1-z0,1.75,shoji,Math.PI/2,'paper');
     for(let i=1;i<=3;i++){
-      const z=z0+(z1-z0)*i/4;member(xb,1.86,z,.039,1.485,.022,dark,'y',.0017,1.02);
+      const z=z0+(z1-z0)*i/4;member(xb,1.728,z,.039,1.74,.022,dark,'y',.0017,1.02);
     }
-    for(const y of [1.36,1.83,2.35])member(xb,y,zc,.041,.024,z1-z0,dark,'z',.0018,1.02);
+    for(const y of [1.13,1.80,2.35])member(xb,y,zc,.041,.024,z1-z0,dark,'z',.0018,1.02);
     // frame-in-frame small ice-ray modules at upper/lower rail; secondary rails kept delicate.
     for(let i=0;i<4;i++){const zc2=z0+(z1-z0)*(i+.5)/4;
-      for(const yc of [1.23,2.48]){
+      for(const yc of [.985,2.48]){
         member(xb+.004,yc,zc2-.075,.035,.095,.015,dark,'y',.0016);member(xb+.004,yc,zc2+.075,.035,.095,.015,dark,'y',.0016);
         for(const yy of [yc-.045,yc+.045])member(xb+.004,yy,zc2,.035,.015,.162,dark,'z',.0014);
       }
@@ -148,47 +162,13 @@ export function buildRoom(scene) {
     for(let i=0;i<6;i++){const zz=z0+(z1-z0)*(i+.5)/6;member(wx-.010,2.805,zz,.052,.207,.020,timber,'y',.0018);}
     member(wx,2.81,zc,.054,.019,z1-z0,dark,'z',.0019);
     // recessed, linked wooden apron panels below the sill.
-    member(wx,.573,zc,.094,.64,z1-z0+.07,timber,'z',.004,.93);
-    for(const yy of [.34,.82])member(wx+.06,yy,zc,.027,.036,z1-z0-.12,dark,'z',.003);
-    for(const zz of [z0+.063,z1-.063])member(wx+.06,.58,zz,.027,.505,.035,dark,'y',.003);
+    member(wx,.465,zc,.094,.43,z1-z0+.07,timber,'z',.004,.93);
+    for(const yy of [.30,.63])member(wx+.06,yy,zc,.027,.036,z1-z0-.12,dark,'z',.003);
+    for(const zz of [z0+.063,z1-.063])member(wx+.06,.465,zz,.027,.33,.035,dark,'y',.003);
   }
-  // Local courtyard image (no network dependencies), kept outside the window plane for parallax.
-  const courtMat=new THREE.MeshBasicMaterial({map:tex('court.webp',true,false),color:new THREE.Color(1.24,1.28,1.30),vertexColors:true,side:THREE.DoubleSide});
-  paintedPlane(-7.11,1.80,-.18,12.0,7.15,courtMat,Math.PI/2);
-  // A restrained stand of physical bamboo between the sill and the distant garden gives
-  // a real second depth plane when the visitor walks past the lattice. Each paired leaf
-  // has a lenticular outline and a raised midrib rather than a crossed billboard.
-  const culm=std({color:0x697348,roughness:.78}),leaf=std({color:0x65713e,roughness:.82,side:THREE.DoubleSide});
-  const leafGeo=(a,b,breadth,roll)=>{
-    const d=b.clone().sub(a),h=new V(Math.sin(roll),.11,Math.cos(roll)).normalize();
-    h.addScaledVector(d,-h.dot(d)/d.lengthSq()).normalize();
-    const pos=[],idx=[];
-    for(let j=0;j<=5;j++){
-      const t=j/5,w0=Math.sin(Math.PI*t)*breadth*(1.13-.32*t);
-      const mid=a.clone().lerp(b,t);mid.y+=Math.sin(Math.PI*t)*.013;
-      for(const k of [-1,0,1]){let v=mid.clone().addScaledVector(h,k*w0);v.y+=(k===0?1:0)*w0*.20;pos.push(v.x,v.y,v.z);}
-      if(j)for(let i=0;i<2;i++){const n=(j-1)*3+i;idx.push(n,n+1,n+3,n+1,n+4,n+3);}
-    }
-    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();return g;
-  };
-  for(const [x0,z0,rev,count] of [[-5.12,2.22,-1,4],[-5.28,-2.36,1,3]]){
-    for(let i=0;i<count;i++){
-      const x=x0+(rng()-.5)*.30,z=z0+(rng()-.5)*.30,H=1.85+rng()*.91,tipZ=rev*(.16+.05*i);
-      const P=(t)=>[x-(.12+.03*i)*t*t,.15+H*t,z+tipZ*t*t];
-      for(let j=0;j<8;j++){
-        const a=P(j/8),b=P((j+1)/8),end=(j+1)/8;stick(a,b,.012-.006*j/8,.012-.006*j/8,culm,.80+rng()*.32);
-        if(j<3)continue;
-        const side=j%2?1:-1,sz=side*(.19+rng()*.25),sx=(rng()-.55)*.14;
-        const t0=new V(...b),t1=t0.clone().add(new V(sx*.45,.08,sz*.50)),t2=t0.clone().add(new V(sx,.11+rng()*.09,sz));
-        stick(t0.toArray(),t1.toArray(),.004,.004,culm,.84);stick(t1.toArray(),t2.toArray(),.0026,.0026,culm,.82);
-        for(let k=0;k<7;k++){
-          const t=.16+.82*k/7,start=t1.clone().lerp(t2,t),sign=k%2?1:-1;
-          const tail=start.clone().add(new V(sign*(.045+rng()*.065),-.02-rng()*.11,side*(.033+rng()*.072)));
-          put(leafGeo(start,tail,.007+rng()*.005,rng()*Math.PI),new V(),leaf,{tint:.69+rng()*.5,cast:false});
-        }
-      }
-    }
-  }
+  // Full exterior geometry sits beyond the western façade, with reflected water
+  // and an atmosphere-sensitive distant Jiangnan panorama.
+  const exterior=buildWatertown(room,{wood:elm,woodHeight:elmH,tile:stone,plaster:lime});
   // Antique moon-gate inspired recessed circular inset on east wall, layered carved ring & linen panel.
   const circX=4.365,circZ=.47,cy=1.83,r=.79;
   const rq=new THREE.Quaternion().setFromAxisAngle(up,-Math.PI/2);
@@ -222,6 +202,21 @@ export function buildRoom(scene) {
   }
   for(const x of [-1.94,-.335])member(x,1.43,3.086,.085,2.69,.097,dark,'y',.006);
   member(-1.138,2.748,3.086,1.69,.135,.11,dark,'x',.007);
+  // Two framed silk wall lanterns, real light sources are supplied by engine.
+  const lanternPaper=std({map:paper,color:0xebd0a0,emissive:0xfbc27e,emissiveIntensity:.01,roughness:.89,side:THREE.DoubleSide});
+  for(const x0 of [-3.18,-.42]){
+    const y0=2.44,z0=3.00;
+    member(x0,y0,3.113,.155,.32,.064,dark,'y',.008,.91);
+    member(x0,y0-.15,z0,.058,.055,.218,brass,'z',.004,.88);
+    member(x0,y0+.15,z0,.058,.055,.218,brass,'z',.004,.88);
+    box(x0,y0,z0-.066,.217,.288,.192,lanternPaper,{kind:'paper',cast:false});
+    for(const yy of [y0-.151,y0+.151]){
+      member(x0,yy,z0-.066,.256,.034,.229,dark,'x',.0045,.94);
+    }
+    for(const xx of [x0-.110,x0+.110])for(const zz of [z0-.164,z0+.029])member(xx,y0,zz,.022,.290,.022,dark,'y',.0018);
+    member(x0,y0,z0-.166,.203,.012,.016,dark,'x',.0016);
+    for(const xx of [x0-.047,x0+.047])member(xx,y0,z0-.167,.010,.289,.013,dark,'y',.0012);
+  }
   // Actual 12th-century public-domain landscape, re-mounted at its original painting aspect.
   const sx=-1.70,sy=1.88,sz=-3.125,pw=.791,ph=1.515;
   const painting=std({map:tex('hanlin.webp',true,false),roughness:.96});
@@ -235,10 +230,29 @@ export function buildRoom(scene) {
   }
   for(const sg of [-1,1])stick([sx,sy+.999,sz-.014],[sx+sg*.388,sy+.897,sz-.007],.0032,.0032,fiber);
   // Bench-profile window sill, outer edge catches natural light.
-  member(wx+.078,.956,0,.186,.043,5.66,pale,'z',.0055);
+  member(wx+.078,.737,0,.186,.043,5.66,pale,'z',.0055);
   for(const bm of batches.values())for(const b of bm.values()){
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('color',new THREE.Float32BufferAttribute(b.c,3));g.setIndex(b.ind);g.computeBoundingSphere();
-    const mesh=new THREE.Mesh(g,b.mat);mesh.receiveShadow=true;mesh.castShadow=b.casts;mesh.matrixAutoUpdate=false;mesh.updateMatrix();room.add(mesh);
+    if(b.scanUV)g.setAttribute('uv1',new THREE.Float32BufferAttribute(b.scanUV,2));
+    const mesh=new THREE.Mesh(g,b.mat);if(b.mat===plank)mesh.userData.qaSurface='floor';mesh.receiveShadow=true;mesh.castShadow=b.casts;mesh.matrixAutoUpdate=false;mesh.updateMatrix();room.add(mesh);
   }
+  const baseFloor={map:plank.map,bumpMap:plank.bumpMap,roughnessMap:plank.roughnessMap};let scan=null,mode='low';
+  room.userData.setFloorQuality=(q='auto')=>{
+    if(q===mode)return;mode=q;
+    if(q==='low'){Object.assign(plank,baseFloor,{normalMap:null,roughness:.97});plank.color.set(0xffffff);plank.needsUpdate=true;return}
+    if(!scan){const fetchMap=(name,srgb)=>{const t=tl.load(new URL('./assets/floor-pbr/'+name+'.webp',import.meta.url).href);if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.channel=1;t.anisotropy=8;return t};scan={map:fetchMap('grain',true),normalMap:fetchMap('normal',false),roughnessMap:fetchMap('rough',false)}}
+    Object.assign(plank,scan,{bumpMap:null,roughness:.94});plank.normalScale.set(.46,.46);plank.color.setRGB(.58,.68,.76);plank.needsUpdate=true;
+  };
+  room.userData.nightEmitters=[lanternPaper];
+  room.userData.setEnvironment=(settings={})=>{
+    exterior.setEnvironment(settings);
+    if(Number.isFinite(+settings.hour)){
+      const h=(24+(+settings.hour)%24)%24;
+      const d=Math.max(0,Math.sin(Math.PI*(h-6)/12));
+      lanternPaper.emissiveIntensity=.035+1.45*(Number.isFinite(+settings.lampOn)?Math.max(0,Math.min(1,+settings.lampOn)):Math.pow(1-d,3.5));
+    }
+  };
+  room.userData.update=(dt)=>exterior.update(dt);
+  room.userData.setEnvironment({hour:10.0,weather:'clear',season:'spring'});
   return room;
 }

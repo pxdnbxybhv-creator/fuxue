@@ -4,3 +4,7 @@
 - 藏书：公共领域中文古典作品的电子转录自行分页，无现代翻译、题解或擅改。见 [各书底本与实际收录范围](../assets/books/SOURCES.md)。
 - 建筑、家具、茶席、图案与界面由本项目制作。书房挂画使用克利夫兰艺术博物馆发布为 CC0 的《寒林聚禽图》。详见 [建筑／挂画／庭院](../assets/room/ATTRIBUTION.md)、[家具／器物](../assets/furniture/ATTRIBUTION.md)、[茶席／青花纹样](../assets/tea/ATTRIBUTION.md)。
 - [NVIDIA SimReady Assets](https://huggingface.co/datasets/nvidia/simready-assets) 是制作过程中考察的可选资源。未将整库或任何未经筛选的模型打包；不将程序生成物冒称为扫描模型。
+- V2 木地板高精度材质采用 Poly Haven CC0 实扫木板，自 8K 母图裁出单板后分配到真实板缝。[实扫材质及作者](../assets/floor-pbr/SOURCES.md)。
+- V2：木构、亭台、水岸与水面实现见[建筑及窗景署名](../assets/room/ATTRIBUTION.md)，琴棋书画工作台见[四艺文房](../assets/arts-furniture/ATTRIBUTION.md)。围棋、书法和绘画纸面为本项目实现。
+- [声音逐项来源及许可](../assets/audio/ATTRIBUTION.md)：自然水声、鸟鸣、昆虫、风雨由许可允许再分发的现场录音剪辑；古琴使用可独立拨响的单音，不含现成乐曲或自动播放的旋律。不是在本项目所示的虚构宅院现场录制。
+- 手记／四艺菜单字形使用本地裁剪的 Noto Serif CJK SC Regular [来源及 OFL 授权](../assets/fonts/ATTRIBUTION.md)。界面结构参考作者指定的「圣诞雪仗」家园玩法思路，未复制该仓库的代码、字库、图标或美术资源。

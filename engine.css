@@ -13,3 +13,14 @@
 @media(pointer:coarse),(hover:none){.fx-stick{display:flex}.fx-object-hint{display:none}}
 @media(max-height:620px){.fx-stick{bottom:max(14px,env(safe-area-inset-bottom));width:70px;height:70px}.fx-stick-ring{width:53px;height:53px}}
 @media(prefers-contrast:more){.fx-stick{border-color:#fff}.fx-stick-nub{background:#e5e5ca}}
+
+/* A fully unobstructed view: retain touch hit areas for walking, not their visuals. */
+.fx-engine.fx-immersive>.fx-world,.fx-engine.fx-immersive>.fx-world:focus-visible{outline:0;cursor:default}
+.fx-engine.fx-immersive>.fx-stick{opacity:0;background:none;border:0;box-shadow:none}
+.fx-engine.fx-immersive>.fx-object-hint{display:none!important}
+
+/* Floating navigation: the picture itself accepts touches. No permanent button
+   occupies the study; during a left-side drag a subtle jade ring follows the thumb. */
+.fx-stick{pointer-events:none;opacity:0;transition:opacity 90ms linear}
+.fx-stick[data-active]{opacity:.86}
+@media(pointer:coarse),(hover:none){.fx-engine.fx-immersive>.fx-stick{opacity:0!important}}

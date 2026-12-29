@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "viewport": [
+    640,
+    420
+  ],
+  "fov": 49,
+  "exposure": 0.9,
+  "output": "SDR/ACES-filmic",
+  "scenarios": [
+    {
+      "id": "entry-floor",
+      "split": "dev",
+      "object": "floor",
+      "eye": [
+        2.13,
+        1.54,
+        2.78
+      ],
+      "target": [
+        -0.76,
+        0.9,
+        -1.19
+      ],
+      "hour": 17,
+      "weather": "clear",
+      "season": "winter"
+    },
+    {
+      "id": "pot-front",
+      "split": "dev",
+      "object": "qinghua-pot",
+      "eye": [
+        0.55,
+        1.035,
+        -0.15
+      ],
+      "target": [
+        0.55,
+        0.912,
+        -0.7
+      ],
+      "hour": 15,
+      "weather": "clear",
+      "season": "winter"
+    },
+    {
+      "id": "pot-45",
+      "split": "dev",
+      "object": "qinghua-pot",
+      "eye": [
+        0.92,
+        1.07,
+        -0.31
+      ],
+      "target": [
+        0.55,
+        0.912,
+        -0.7
+      ],
+      "hour": 15,
+      "weather": "clear",
+      "season": "winter"
+    },
+    {
+      "id": "pot-side",
+      "split": "dev",
+      "object": "qinghua-pot",
+      "eye": [
+        1.09,
+        1.025,
+        -0.7
+      ],
+      "target": [
+        0.55,
+        0.912,
+        -0.7
+      ],
+      "hour": 15,
+      "weather": "clear",
+      "season": "winter"
+    },
+    {
+      "id": "pot-rear",
+      "split": "dev",
+      "object": "qinghua-pot",
+      "eye": [
+        0.56,
+        1.035,
+        -1.23
+      ],
+      "target": [
+        0.55,
+        0.912,
+        -0.7
+      ],
+      "hour": 15,
+      "weather": "clear",
+      "season": "winter"
+    },
+    {
+      "id": "unseen-floor",
+      "split": "holdout",
+      "object": "floor",
+      "eye": [
+        -1.9,
+        1.47,
+        1.86
+      ],
+      "target": [
+        0.48,
+        0.76,
+        -1.05
+      ],
+      "hour": 9,
+      "weather": "cloudy",
+      "season": "spring"
+    },
+    {
+      "id": "unseen-lamp",
+      "split": "holdout",
+      "object": "qinghua-pot",
+      "eye": [
+        0.2,
+        1.19,
+        -0.99
+      ],
+      "target": [
+        0.55,
+        0.912,
+        -0.7
+      ],
+      "hour": 19.5,
+      "weather": "clear",
+      "season": "autumn"
+    },
+    {
+      "id": "unseen-floor-oblique",
+      "split": "holdout",
+      "object": "floor",
+      "eye": [
+        1.56,
+        1.82,
+        -1.88
+      ],
+      "target": [
+        -0.7,
+        0.53,
+        1.12
+      ],
+      "hour": 16.75,
+      "weather": "clear",
+      "season": "autumn"
+    }
+  ]
+}

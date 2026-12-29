@@ -175,7 +175,7 @@ function contactMat(){
   const c=surface(64,64);if(!c)return null;const x=c.getContext('2d'),gr=x.createRadialGradient(32,32,0,32,32,31.8);gr.addColorStop(0,'rgba(30,17,11,0.37)');gr.addColorStop(.48,'rgba(32,17,10,0.24)');gr.addColorStop(.8,'rgba(34,18,10,0.10)');gr.addColorStop(1,'rgba(33,17,7,0)');x.fillStyle=gr;x.fillRect(0,0,64,64);
   return new T.MeshBasicMaterial({map:tex(c),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
 }
-function touchShadow(parent,m,x,z,w,d,y){if(!m)return;const s=mesh(parent,new T.PlaneGeometry(w,d),m,x,y,z);s.rotation.x=-PI/2;s.castShadow=s.receiveShadow=false;s.renderOrder=2;}
+function touchShadow(parent,m,x,z,w,d,y){if(!m)return;const s=mesh(parent,new T.PlaneGeometry(w,d),m,x,y,z);s.rotation.x=-PI/2;s.castShadow=s.receiveShadow=false;s.renderOrder=2;s.userData.ignorePick=true;s.userData.pickThrough=true;}
 function spindleBetween(parent,a,b,r1,r2,mat,sides=18){
   const d=b.clone().sub(a),m=mesh(parent,new T.CylinderGeometry(r2,r1,d.length(),sides,1),mat);
   m.quaternion.setFromUnitVectors(xyz(0,1,0),d.normalize());m.position.copy(a).add(b).multiplyScalar(.5);return m;
@@ -219,7 +219,6 @@ export function buildTea(scene){
   };
   const ao=contactMat();
   const service=group('青花茶席',root);service.position.set(.65,.801,-.67);service.rotation.y=-.075;
-  touchShadow(service,ao,0,.006,.84,.51,.0001);
   const tray=group('竹纹木承 · 茶盘',service);board(tray,.625,.344,.011,.018,.004,m.dark,.001);
   board(tray,.63,.35,.009,.020,.013,m.wood,.00155);
   // The removable lattice board is raised over a black-lined drip reservoir.
@@ -231,18 +230,26 @@ export function buildTea(scene){
   for(const z of [-.164,.164])box(tray,0,.030,z,.615,.017,.011,m.rosewood);
   for(const x of [-.306,.306])box(tray,x,.0295,0,.011,.016,.327,m.rosewood);
   for(const x of [-.291,.291])for(const z of [-.154,.154]){const m0=mesh(tray,new T.CylinderGeometry(.0022,.0022,.0009,12),m.brass,x,.0298,z);m0.castShadow=false;}
-  pack(tray);ident(tray,'tea-tray','木承茶盘','窄格板下藏一道浅浅的承水槽，深木框用四枚小铜钉收边。');
+  pack(tray);touchShadow(tray,ao,0,.006,.74,.46,.0002);ident(tray,'tea-tray','木承茶盘','窄格板下藏一道浅浅的承水槽，深木框用四枚小铜钉收边。');
   const surf=.0294;
-  touchShadow(service,ao,-.098,-.018,.18,.13,surf+.00015);touchShadow(service,ao,.152,.071,.128,.097,surf+.00015);touchShadow(service,ao,.183,-.066,.12,.09,surf+.00015);
-  const pot=teapot(service,m);pot.position.set(-.101,surf,-.017);pot.rotation.y=-.34;
-  const a=cup(service,m,'tea-cup',true);a.position.set(.146,surf,.071);a.rotation.y=-.9;
-  const b=cup(service,m,'empty-cup',false);b.position.set(.188,surf,-.061);b.rotation.y=.82;
+  const pot=teapot(tray,m);pot.position.set(-.101,surf,-.017);pot.rotation.y=-.34;
+  const a=cup(tray,m,'tea-cup',true);a.position.set(.146,surf,.071);a.rotation.y=-.9;
+  const b=cup(tray,m,'empty-cup',false);b.position.set(.188,surf,-.061);b.rotation.y=.82;
   // Delicate bamboo tea pick resting crosswise on the rear edge; intentionally
   // separated from the brush station behind/left of this service.
-  const pick=group('竹茶则',service);pick.position.set(-.092,surf+.005,-.112);pick.rotation.y=.05;
+  touchShadow(pot,ao,0,-.002,.19,.14,.0005);touchShadow(a,ao,0,0,.124,.116,.0005);touchShadow(b,ao,0,0,.124,.116,.0005);
+  const pick=group('竹茶则',tray);pick.position.set(-.092,surf+.005,-.112);pick.rotation.y=.05;
   spindleBetween(pick,xyz(-.112,0,0),xyz(.071,.001,0),.002,.0037,m.bamboo);
   spindleBetween(pick,xyz(.071,.001,0),xyz(.096,.002,0),.0037,.001,m.bamboo);pack(pick);
   brushAndStone(root,m);
+  // Movable containers preserve their child vessels and shadows. Dimensions
+  // are conservative world metre bounds around each actual base origin.
+  root.getPlacementItems=()=>[
+   {type:'tea',id:'tea-tray',object:tray,width:.634,depth:.354,height:.039,base:0,top:.0294,container:true},
+   {type:'tea',id:'qinghua-pot',object:pot,width:.32,depth:.169,height:.157,base:0},
+   {type:'tea',id:'tea-cup',object:a,width:.107,depth:.107,height:.055,base:0},
+   {type:'tea',id:'empty-cup',object:b,width:.107,depth:.107,height:.055,base:0}
+  ].map(v=>({...v,label:v.object.userData.interact?.label||v.id}));
   root.userData.focus={point:[.65,.875,-.67],eye:[.93,1.13,-.19]};
   return root;
 }

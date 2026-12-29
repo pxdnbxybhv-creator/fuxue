@@ -129,7 +129,7 @@ export function buildBooks(scene){
  const group=new THREE.Group();group.name='拂雪·藏书';scene.add(group);
  const materials=works.map((w,i)=>new THREE.MeshStandardMaterial({map:coverAtlas(w,i),roughness:.84,metalness:0})), geometry=closedGeo();
  const floating=new THREE.Group();floating.name='取出的线装书';scene.add(floating);floating.visible=false;
- const shelfMeshes=new Map(), open=new THREE.Group();floating.add(open);
+ const shelfMeshes=new Map(), origins=new Map(), bookPoses=safeStore.get('fuxue.books.placement.v2',{}),open=new THREE.Group();let quickPlace=null;floating.add(open);
  const shade=new THREE.MeshStandardMaterial({color:0xcdbc94,roughness:1}),strip=new THREE.MeshStandardMaterial({color:0x4d5b59,roughness:.9});
  const leaves=[], faces=[];
  for(const s of [-1,1]){
@@ -140,7 +140,7 @@ export function buildBooks(scene){
  const hinge=new THREE.Group();open.add(hinge);const flip=new THREE.Mesh(planePage(1),new THREE.MeshStandardMaterial({color:0xf0e1bd,roughness:.9,side:THREE.DoubleSide}));hinge.add(flip);hinge.visible=false;
  const shelfY=[.92,.92,.92,1.48,1.48,1.48],shelfX=[1.31,2.30,3.35,1.31,2.30,3.35];
  for(let i=0;i<works.length;i++){
-  const w=works[i],m=new THREE.Mesh(geometry,materials[i]);m.scale.set(W,H,T);m.position.set(shelfX[i],shelfY[i]+H*.51,-2.694);m.rotation.set(-.095,(i%3-1)*.047,((i*17)%5-2)*.018);m.name='取阅《'+w.title+'》';m.userData.interact={type:'book',id:w.id,label:'取阅《'+w.title+'》'};m.castShadow=true;m.receiveShadow=true;group.add(m);shelfMeshes.set(w.id,m);
+  const w=works[i],m=new THREE.Mesh(geometry,materials[i]);m.scale.set(W,H,T);m.position.set(shelfX[i],shelfY[i]+H*.51,-2.694);m.rotation.set(-.095,(i%3-1)*.047,((i*17)%5-2)*.018);m.name='取阅《'+w.title+'》';m.userData.interact={type:'book',id:w.id,label:'取阅《'+w.title+'》'};m.castShadow=true;m.receiveShadow=true;group.add(m);shelfMeshes.set(w.id,m);origins.set(w.id,{position:m.position.clone(),quaternion:m.quaternion.clone()});
   const r=element('button','fxb-catalog-entry');r.type='button';r.dataset.book=w.id;r.style.setProperty('--cloth',w.tone);const icon=element('i','fxb-cover-chip',w.title),txt=element('span'),title=element('strong','',w.title),desc=element('small','',w.author+' · '+w.scope);txt.append(title,desc);r.append(icon,txt);catalog.append(r)
  }
 
@@ -174,11 +174,24 @@ export function buildBooks(scene){
  let active=null,mode='shelf',reading=false,browsing=false,text='',chars=[],ch=0,offset=0,ready=false,ticket=0,error=false,flipTime=0,flipDir=1,showToken=0,lastFocus=null;
  const layout={rows:12,cols:7,count:2,get size(){return this.rows*this.cols*this.count}},saved=safeStore.get('fuxue.books.progress.v1',{});
  const pos=new THREE.Vector3(),q=new THREE.Quaternion(),localQuat=new THREE.Quaternion().setFromEuler(new THREE.Euler(-.44,-.08,.035)),eye=new THREE.Vector3();
+
+ const groundQuat=new THREE.Quaternion(),yawEuler=new THREE.Euler(-Math.PI/2,0,0,'YXZ');
+ const validPose=p=>p&&['x','y','z','yaw'].every(k=>Number.isFinite(p[k]))&&Math.abs(p.x)<70&&Math.abs(p.z)<70&&p.y>=0&&p.y<8;
+ function orient(yaw){yawEuler.y=yaw;return groundQuat.setFromEuler(yawEuler)}
+ function applyClosed(id){const m=shelfMeshes.get(id),o=origins.get(id),p=bookPoses[id];if(!m||!o)return;if(validPose(p)){m.position.set(p.x,p.y+T/2+.001,p.z);m.quaternion.copy(orient(p.yaw))}else{m.position.copy(o.position);m.quaternion.copy(o.quaternion)}}
+ for(const id of shelfMeshes.keys()){if(bookPoses[id]&&!validPose(bookPoses[id]))delete bookPoses[id];applyClosed(id)}
+ function savePoses(){safeStore.set('fuxue.books.placement.v2',bookPoses)}
+ function deactivate(restoreShelf=false){if(!active)return false;if(reading)closeReader(false);storeMark();++ticket;const id=active.id;if(restoreShelf){delete bookPoses[id];savePoses()}applyClosed(id);shelfMeshes.get(id).visible=true;floating.visible=false;delete floating.userData.interact;active=null;mode='shelf';ready=false;hinge.visible=false;refreshBar();notify();return true}
+ function placeAt(p){if(!active||!validPose(p))return false;if(reading)closeReader(false);const pose={x:p.x,y:p.y,z:p.z,yaw:p.yaw,surface:String(p.surface||'custom'),label:String(p.label||'桌上'),closed:!!p.closed};bookPoses[active.id]=pose;savePoses();mode='desk';applyClosed(active.id);
+  const m=shelfMeshes.get(active.id);m.visible=pose.closed;floating.visible=!pose.closed;if(floating.visible){floating.position.set(pose.x,pose.y+.035,pose.z);floating.quaternion.copy(orient(pose.yaw));floating.scale.setScalar(1)}refreshBar();notify();return true}
+ function pickup(id){if(!byId.has(id))return false;if(active?.id===id){if(reading)closeReader(false);if(browsing)dismiss(false);if(mode==='hand')return true;const m=shelfMeshes.get(id);floating.visible=true;m.visible=false;mode='hand';refreshBar();notify();return true}return select(id)}
+ function cancelPickup(){if(!active)return false;const p=bookPoses[active.id];if(mode==='hand'&&validPose(p))return placeAt(p);return deactivate(false)}
+ function movableBooks(){return works.map(w=>{const m=shelfMeshes.get(w.id),isActive=active?.id===w.id,held=isActive&&mode==='hand',open=isActive&&mode==='desk'&&floating.visible;return {type:'book',id:w.id,label:w.title,object:(held||open)?floating:m,held,open,pose:bookPoses[w.id]||null,width:open?W*2+.012:W,depth:H,height:open?.036:T}})}
  function notify(){document.dispatchEvent(new CustomEvent('fuxue:reader',{detail:{open:reading||browsing,mode,id:active?.id??null}}))}
  function identify(obj){if(typeof obj==='string')return obj;if(obj?.id&&typeof obj.id==='string'&&byId.has(obj.id))return obj.id;while(obj){if(obj.userData?.interact?.type==='book')return obj.userData.interact.id;obj=obj.parent}return null}
  function storeMark(){if(active&&ready){saved[active.id]={ch,offset};safeStore.set('fuxue.books.progress.v1',saved)}}
  function restoreFocus(){const e=lastFocus;lastFocus=null;if(e?.isConnected)e.focus?.({preventScroll:true})}
- function refreshBar(){bar.hidden=(!active||reading||browsing);if(!active)return;qs('.fxb-bar-id').textContent=(mode==='desk'?'案上':'手中')+' · '+active.title;qs('[data-act=place]').textContent=mode==='desk'?'取到手中':'置于案上'}
+ function refreshBar(){floating.userData.ignorePick=mode==='hand';floating.traverse(o=>{if(o.isMesh)o.userData.ignorePick=mode==='hand'});bar.hidden=(!active||reading||browsing);if(!active)return;qs('.fxb-bar-id').textContent=(mode==='desk'?(bookPoses[active.id]?.label||'案上'):'手中')+' · '+active.title;qs('[data-act=place]').textContent=mode==='desk'?'取到手中':'置于案上'}
  function texturePages(){
   if(!active)return;
   // Use the actual characters of the current folio, even when outside the zoomed reader.
@@ -194,15 +207,18 @@ export function buildBooks(scene){
  function select(id){
   const w=byId.get(id);if(!w)return false;if(reading)closeReader(false);if(browsing)dismiss(false);
   if(active?.id===id){read();return true}
-  storeMark();if(active)shelfMeshes.get(active.id).visible=true;active=w;mode='hand';floating.userData.interact={type:'book',id,label:'展读《'+w.title+'》'};const m=shelfMeshes.get(id);m.visible=false;floating.position.copy(m.position);floating.quaternion.copy(m.quaternion);floating.scale.setScalar(.52);floating.visible=true;
+  storeMark();if(active)deactivate(false);active=w;mode='hand';floating.userData.interact={type:'book',id,label:'展读《'+w.title+'》'};const m=shelfMeshes.get(id);m.visible=false;floating.position.copy(m.position);floating.quaternion.copy(m.quaternion);floating.scale.setScalar(.52);floating.visible=true;
   const a=saved[w.id]||{},v=Number.isInteger(a.ch)?clamp(a.ch,0,w.chapters.length-1):0;ch=v;ready=false;offset=0;texturePages();loadChapter(v,a.offset||0);
   refreshBar();notify();return true
  }
+
  function place(dest){
   if(!active)return false;if(dest==='held')dest='hand';if(dest==='shelve'||dest==='return')dest='shelf';if(!['shelf','hand','desk'].includes(dest))return false;
-  if(reading)closeReader(false);mode=dest;
-  if(dest==='shelf'){storeMark();++ticket;shelfMeshes.get(active.id).visible=true;floating.visible=false;delete floating.userData.interact;active=null;ready=false;hinge.visible=false}
-  refreshBar();notify();return true
+  if(reading)closeReader(false);
+  if(dest==='shelf')return deactivate(true);
+  if(dest==='hand')return pickup(active.id);
+  if(quickPlace)return quickPlace();
+  return placeAt({x:DESK.x,y:.800,z:DESK.z,yaw:-.055,surface:'desk',label:'书案',closed:false})
  }
  function setOptions(){chapterSel.replaceChildren();active.chapters.forEach((c,i)=>{const opt=element('option','',c.h);opt.value=i;chapterSel.append(opt)})}
  function dimensions(){
@@ -254,11 +270,11 @@ export function buildBooks(scene){
  let touch=null;spread.addEventListener('touchstart',e=>{if(e.touches.length===1)touch=[e.touches[0].clientX,e.touches[0].clientY]}, {passive:true});spread.addEventListener('touchend',e=>{if(!touch)return;const t=e.changedTouches[0],dx=t.clientX-touch[0],dy=t.clientY-touch[1];if(Math.abs(dx)>38&&Math.abs(dx)>Math.abs(dy)*1.35)turn(dx>0?1:-1);touch=null},{passive:true});
  let debounce=0;const resize=()=>{cancelAnimationFrame(debounce);debounce=requestAnimationFrame(()=>{if(reading){paint();texturePages()}})};window.addEventListener('resize',resize);
  function update(dt,camera){
-  if(!active||!camera)return;const damp=1-Math.exp(-Math.max(.005,Math.min(dt||.016,.15))*12);
-  if(mode==='hand'){pos.set(.068,-.158,-.56);camera.localToWorld(pos);camera.getWorldQuaternion(q);q.multiply(localQuat)}else{pos.copy(DESK);q.copy(UP)}
+  if(!active||!camera||!floating.visible)return;const damp=1-Math.exp(-Math.max(.005,Math.min(dt||.016,.15))*12);
+  if(mode==='hand'){pos.set(.068,-.158,-.56);camera.localToWorld(pos);camera.getWorldQuaternion(q);q.multiply(localQuat)}else{const a=bookPoses[active.id];if(validPose(a)){pos.set(a.x,a.y+.035,a.z);q.copy(orient(a.yaw))}else{pos.copy(DESK);q.copy(UP)}}
   floating.position.lerp(pos,damp);floating.quaternion.slerp(q,damp);const scale=mode==='hand'?.72:1;floating.scale.lerp(eye.setScalar(scale),damp);
   if(flipTime>0){flipTime=Math.max(0,flipTime-(dt||.016));hinge.rotation.y=(flipDir>0?1:-1)*(1-flipTime/.45)*Math.PI;hinge.visible=flipTime>0}
  }
- return {available:works.map(({id,title,author,scope,kind})=>({id,title,author,scope,kind})),interact:o=>select(identify(o)),select,place,shelf,read,close:()=>{if(reading)closeReader();if(browsing)dismiss()},next:()=>turn(1),prev:()=>turn(-1),isReading:()=>reading||browsing,update,getState:()=>({id:active?.id??null,mode,reading,browsing,ch,offset,ready,bookCount:works.length,count:layout.count,pageSize:layout.size}),group,
+ return {available:works.map(({id,title,author,scope,kind})=>({id,title,author,scope,kind})),interact:o=>select(identify(o)),select,place,shelf,read,close:()=>{if(reading)closeReader();if(browsing)dismiss()},next:()=>turn(1),prev:()=>turn(-1),isReading:()=>reading||browsing,update,pickup,placeAt,cancelPickup,deactivate,movableBooks,setQuickPlacement:fn=>{quickPlace=typeof fn==='function'?fn:null},getState:()=>({id:active?.id??null,mode,reading,browsing,ch,offset,ready,placement:active?bookPoses[active.id]||null:null,bookCount:works.length,count:layout.count,pageSize:layout.size}),group,
  dispose(){window.removeEventListener('keydown',key,true);window.removeEventListener('resize',resize);cancelAnimationFrame(debounce);root.remove();scene.remove(floating,group);faces.forEach(m=>{m.map?.dispose();m.dispose()});[...materials,...stockMaterials].forEach(m=>{m.map?.dispose();m.dispose()})}}
 }
