@@ -10,9 +10,15 @@ const TAU = Math.PI * 2;
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 const X=V(1,0,0), Y=V(0,1,0), Z=V(0,0,1);
 
+// V3 only: true visible seat/rail meshes carry rest metadata, not a large
+// invisible bounding pick proxy obscuring adjacent books or furniture.
+export const HALL_REST_POSES={
+ 'sit-hall':{mode:'sit',position:[-.18,1.17,.47],target:[-.43,.91,-.65],exitPosition:[-.81,1.55,.60],exitTarget:[-.18,.90,-.70],fov:58},
+ 'sit-daybed':{mode:'sit',position:[-3.80,1.15,.42],target:[-2.15,1.25,.18],exitPosition:[-2.92,1.55,.42],exitTarget:[-3.80,.56,.42],fov:58}
+};
 export function buildFurniture(scene) {
   const group=new THREE.Group(); group.name='文房陈设 · 榫卯木作';scene.add(group);
-  const buckets=new Map(), colliders=[], textures=[];
+  const buckets=new Map(), colliders=[], textures=[];let meshOwner=group;
   const loader=new THREE.TextureLoader();
   function tex(file,colour=true,repeat=true) {
     const t=loader.load(A+file); if (colour) t.colorSpace=THREE.SRGBColorSpace;
@@ -45,9 +51,15 @@ export function buildFurniture(scene) {
   let seq=0;
   const rot=(rx=0,ry=0,rz=0)=>new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz));
   function at(x,y,z,a,work) {const prev=parentM;parentM=prev.clone().multiply(new THREE.Matrix4().compose(V(x,y,z),rot(0,a,0),one));work();parentM=prev;}
+  function restAt(id,label,x,y,z,a,work){
+    const old=meshOwner,g=new THREE.Group();g.name=label;g.userData.interact={type:'life',id,label,restPose:HALL_REST_POSES[id]};group.add(g);meshOwner=g;
+    at(x,y,z,a,work);meshOwner=old;
+  }
+
   function add(g,m,position=V(),q=q0,scale=one,uvScale=null,uvOffset=null) {
-    if(!buckets.has(m))buckets.set(m,{p:[],n:[],u:[],c:[],i:[]});
-    const b=buckets.get(m), start=b.p.length/3;
+    let by=buckets.get(meshOwner);if(!by)buckets.set(meshOwner,by=new Map());
+    if(!by.has(m))by.set(m,{p:[],n:[],u:[],c:[],i:[]});
+    const b=by.get(m), start=b.p.length/3;
     const world=parentM.clone().multiply(new THREE.Matrix4().compose(position,q,scale)),normal=new THREE.Matrix3().getNormalMatrix(world);
     const a=g.attributes,isTimber=m.map===timberMap;
     const phase=++seq*.61803398875, pieceTone=.94+.082*(phase%1);
@@ -186,7 +198,7 @@ export function buildFurniture(scene) {
   });
   collider(0,-.70,2.40,1.15,.81);
   // Continuous horseshoe crestrail with a separately curved, pierced splat.
-  at(-.18,0,.49,-.105,()=>{
+  restAt('sit-hall','圈椅 · 坐下',-.18,0,.49,-.105,()=>{
     for(const sx of [-1,1])for(const sz of [-1,1]){
       rod([sx*.240,.011,sz*.226],[sx*.213,.467,sz*.198],.018,.024,huang,12);
       sph(sx*.240,.016,sz*.226,.021,.011,.021,shadowWood);
@@ -317,7 +329,7 @@ export function buildFurniture(scene) {
   });collider(-1.70,-2.78,2.16,.456,.91);
 
   // Window-side daybed with a woven panel and restrained cloud-scroll back.
-  at(-3.80,0,.42,Math.PI/2,()=>{
+  restAt('sit-daybed','窗下榻 · 坐下',-3.80,0,.42,Math.PI/2,()=>{
     const w=1.77,d=.68;
     box(0,.400,0,w,.066,d,huang,.011,'x');
     box(0,.431,0,w-.12,.021,d-.083,woven,.005,'x');
@@ -362,15 +374,15 @@ export function buildFurniture(scene) {
     });
     at(-3.8,0,.42,Math.PI/2,()=>{for(const sx of [-1,1])for(const zz of [-1,1])contact(sx*.826,.0026,zz*.278,.175,.15);});
   }
-  for(const [m,b] of buckets){
+  for(const [owner,by] of buckets)for(const [m,b] of by){
     const g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));
     g.setAttribute('uv',new THREE.Float32BufferAttribute(b.u,2));if(b.c.length)g.setAttribute('color',new THREE.Float32BufferAttribute(b.c,3));
     g.setIndex(b.i);g.computeBoundingBox();g.computeBoundingSphere();
-    const mesh=new THREE.Mesh(g,m);mesh.name=m.name;mesh.castShadow=!m.transparent;mesh.receiveShadow=!m.transparent;group.add(mesh);
+    const mesh=new THREE.Mesh(g,m);mesh.name=m.name;mesh.castShadow=!m.transparent;mesh.receiveShadow=!m.transparent;owner.add(mesh);
   }
   for(const g of boxes.values())g.dispose();
-  return {group,colliders,dispose(){scene.remove(group);for(const c of group.children)c.geometry.dispose();for(const m of materials)m.dispose();for(const t of textures)t.dispose();}};
+  return {group,colliders,restPoses:HALL_REST_POSES,dispose(){scene.remove(group);group.traverse(c=>{if(c.isMesh)c.geometry.dispose()});for(const m of materials)m.dispose();for(const t of textures)t.dispose();}};
 }
 
 /**

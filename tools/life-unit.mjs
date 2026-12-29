@@ -1,0 +1,5 @@
+import assert from 'node:assert/strict';import {createLife} from '../life.js';
+const db=new Map(),storage={getItem:k=>db.get(k),setItem:(k,v)=>db.set(k,v)};
+const l=createLife({storage,season:'autumn'}),a=l.getState();assert.equal(a.inventory['seed-rice'],3);a.inventory.rice=0;assert.ok(l.getState().inventory.rice>0);
+assert.equal(l.consume({rice:1,wheat:999}),false);assert.equal(l.getState().inventory.rice,12);assert.equal(l.consume({rice:2}),true);assert.equal(l.add({fish:1}),true);assert.equal(l.add({constructor:1}),false);
+assert.equal(l.catchFish(),true);assert.equal(l.catchFish(),false);l.advanceDays(15);assert.equal(l.getState().season,'winter');assert.equal(l.getState().day,16);assert.equal(l.catchFish(),true);l.setSeason('spring');l.setSnapshot('farm',{foo:2});const b=createLife({storage});assert.equal(b.getState().inventory.rice,10);assert.equal(b.getSnapshot('farm').foo,2);b.applyEffects({energy:-3,mood:9});assert.equal(b.getState().energy,97);console.log('PASS: validated atomic inventory, seasons, rest/effects, daily fish, snapshot+reload');

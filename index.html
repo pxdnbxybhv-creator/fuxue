@@ -2,11 +2,12 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#242620"><meta name="color-scheme" content="dark light">
-<meta name="description" content="拂雪，一间可以走入、品茶与翻阅古籍的江南书房。">
-<meta property="og:title" content="拂雪 · 江南书房"><meta property="og:description" content="移步冬窗，细看青花，取一册古书置于案上。"><meta property="og:type" content="website"><meta property="og:image" content="https://pxdnbxybhv-creator.github.io/fuxue/assets/preview/study.jpg"><meta property="og:image:alt" content="拂雪实时书房：花窗、冬庭、画轴、书案与青花茶具。">
-<title>拂雪 · 江南书房</title><link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<meta name="description" content="拂雪，一处可以自由步行、读书抚琴、种菜做饭的江南宅院。">
+<meta property="og:title" content="拂雪 · 江南隐居"><meta property="og:description" content="循窗光入室，持烛过桥，在江南过自己的日子。"><meta property="og:type" content="website"><meta property="og:image" content="https://pxdnbxybhv-creator.github.io/fuxue/assets/preview/study.jpg"><meta property="og:image:alt" content="实时渲染的私人寝室：暮色、床头铜烛台、江南山水小画与青灰被褥。">
+<title>拂雪 · 江南隐居</title><link rel="icon" href="./favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./app.css"><link rel="stylesheet" href="./engine.css">
-<link rel="stylesheet" href="./qin.css">
+<link rel="stylesheet" href="./qin.css"><link rel="stylesheet" href="./farm-life.css"><link rel="stylesheet" href="./cooking.css">
+<link rel="stylesheet" href="./ink-ui.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head><body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
@@ -33,8 +34,10 @@
 <button id="shelf"><svg><use href="#i-book"/></svg><span>藏书</span></button><i></i>
 <button id="tea"><svg><use href="#i-tea"/></svg><span>茶席</span></button>
 <i></i><button id="arts" aria-haspopup="dialog"><svg><use href="#i-arts"/></svg><span>四艺</span></button><i></i><button id="environment" aria-haspopup="dialog"><svg><use href="#i-climate"/></svg><span>时令</span></button>
-</nav></div><div id="note" role="status" aria-live="polite"></div>
+<i></i><button id="daybook" aria-haspopup="dialog"><svg><use href="#i-book"/></svg><span>日记</span></button></nav></div><div id="note" role="status" aria-live="polite"></div>
 </main>
+<aside id="rest-tools" aria-label="坐卧起居" hidden><b id="rest-caption">闲坐</b><button id="rest-stand">起身</button><button id="rest-night">睡到明早</button></aside>
+<aside id="candle-tools" aria-label="手中烛台" hidden><b>铜烛台</b><button id="candle-light">点烛</button><button id="candle-place">选处放下</button></aside>
 <div id="startup" aria-live="polite"><div><svg class="opening-seal" aria-hidden="true"><use href="#i-seal"/></svg><h2>拂雪</h2><p>启扉入室</p><span class="progress"></span></div></div>
 <dialog id="panel" aria-labelledby="panel-title"><div class="panel-bar"><span class="chapter">拂雪手记</span><button id="panel-close" aria-label="关闭"><svg><use href="#i-close"/></svg></button></div><h2 id="panel-title"></h2><div id="panel-body"></div></dialog>
 <div id="fallback" hidden><section><p class="chapter">拂雪 · 兼容模式</p><h2>书仍在架上</h2><p id="fallback-text">此浏览器暂不能呈现三维书房。你仍可打开藏书，翻阅原文。</p><div><button id="fallback-books">打开藏书</button><button id="reload">重新载入</button></div></section></div>

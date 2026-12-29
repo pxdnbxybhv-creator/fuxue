@@ -13,7 +13,7 @@ const parseObj=key=>{try{return JSON.parse(localStorage.getItem(key))||{}}catch{
 const saveObj=(key,val)=>{try{localStorage.setItem(key,JSON.stringify(val))}catch{}};
 export function createStudio({get,openPanel,closePanel,visit,notify,canImmerse}){
  const old=parseObj('fuxue.season.v2'),oldAudio=parseObj('fuxue.sound.v2');
- const env={hour:Number.isFinite(old.hour)?clamp(old.hour,0,23.99):17.00,weather:weatherLabels[old.weather]?old.weather:'clear',season:seasonLabels[old.season]?old.season:'winter'};
+ const env={nightMode:old.nightMode==='candle'?'candle':'lamps',hour:Number.isFinite(old.hour)?clamp(old.hour,0,23.99):17.8,weather:weatherLabels[old.weather]?old.weather:'clear',season:seasonLabels[old.season]?old.season:'autumn'};
  const audioState={ambience:oldAudio.ambience===true,muted:oldAudio.muted===true,volume:Number.isFinite(oldAudio.volume)?clamp(oldAudio.volume,0,1):.58};
  let immersive=false,envRaf=0,persistTimer=0,holdTimer=0,soundStarted=false;
  const touchPoints=new Map();
@@ -23,6 +23,7 @@ export function createStudio({get,openPanel,closePanel,visit,notify,canImmerse})
    document.dispatchEvent(new CustomEvent('fuxue:environment',{detail:{...active}}));
  }
  function setEnvironment(patch,persist=true){
+   if(['candle','lamps'].includes(patch.nightMode))env.nightMode=patch.nightMode;
    if(Number.isFinite(patch.hour)) env.hour=clamp(patch.hour,0,23+59/60);
    if(Object.hasOwn(weatherLabels,patch.weather))env.weather=patch.weather;
    if(Object.hasOwn(seasonLabels,patch.season))env.season=patch.season;
@@ -35,6 +36,7 @@ export function createStudio({get,openPanel,closePanel,visit,notify,canImmerse})
    if(t&&document.activeElement!==t)t.value=fmt(env.hour);
    if(s&&document.activeElement!==s)s.value=String(Math.round(env.hour*60));
    if(out)out.textContent=seasonLabels[env.season]+' · '+weatherLabels[env.weather]+' · '+fmt(env.hour);
+   for(const b of document.querySelectorAll('[data-env-nightmode]'))b.setAttribute('aria-pressed',String(b.dataset.envNightmode===env.nightMode));
    for(const key of ['weather','season'])document.querySelectorAll('[data-env-'+key+']').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset[key==='weather'?'envWeather':'envSeason']===env[key])));
  }
  function updateAudioUI(){
@@ -53,10 +55,11 @@ export function createStudio({get,openPanel,closePanel,visit,notify,canImmerse})
  }
  const segments=(key,labels)=>Object.entries(labels).map(([v,s])=>'<button type="button" data-env-'+key+'="'+v+'" aria-pressed="false">'+s+'</button>').join('');
  function environmentPanel(){
-   openPanel('environment','四时调景','<p class="env-intro"><span>窗外此刻</span><output id="env-summary"></output></p><div class="control-block"><label for="env-clock">时辰</label><div class="clock-row"><input type="range" id="env-clock" min="0" max="1439" step="1" aria-label="一日时辰"><input type="time" step="60" id="env-time" aria-label="准确时间"></div></div><fieldset class="control-block"><legend>天气</legend><div class="weather-pills">'+segments('weather',weatherLabels)+'</div></fieldset><fieldset class="control-block"><legend>季节</legend><div class="weather-pills">'+segments('season',seasonLabels)+'</div></fieldset><div class="control-block sounds"><div class="sound-title">庭院声音</div><p>流水与鸟鸣随时令、天气改变。声音仅在你启用后播放。</p><div class="sound-actions"><button type="button" id="ambience-on" class="action-button"></button><button type="button" id="sound-mute" class="action-button"></button></div><label for="sound-volume">总音量 <output id="sound-volume-value"></output></label><input type="range" id="sound-volume" min="0" max="100" step="1"></div>',body=>{
+   openPanel('environment','四时调景','<p class="env-intro"><span>窗外此刻</span><output id="env-summary"></output></p><div class="control-block"><label for="env-clock">时辰</label><div class="clock-row"><input type="range" id="env-clock" min="0" max="1439" step="1" aria-label="一日时辰"><input type="time" step="60" id="env-time" aria-label="准确时间"></div></div><fieldset class="control-block"><legend>天气</legend><div class="weather-pills">'+segments('weather',weatherLabels)+'</div></fieldset><fieldset class="control-block"><legend>季节</legend><div class="weather-pills">'+segments('season',seasonLabels)+'</div></fieldset><fieldset class="control-block"><legend>夜里</legend><div class="weather-pills"><button data-env-nightmode="candle">持烛夜游</button><button data-env-nightmode="lamps">室内点灯</button></div></fieldset><div class="control-block sounds"><div class="sound-title">庭院声音</div><p>流水与鸟鸣随时令、天气改变。声音仅在你启用后播放。</p><div class="sound-actions"><button type="button" id="ambience-on" class="action-button"></button><button type="button" id="sound-mute" class="action-button"></button></div><label for="sound-volume">总音量 <output id="sound-volume-value"></output></label><input type="range" id="sound-volume" min="0" max="100" step="1"></div>',body=>{
     el('env-clock').oninput=e=>setEnvironment({hour:Number(e.target.value)/60});
     el('env-time').oninput=e=>{const [h,m]=e.target.value.split(':').map(Number);if(Number.isFinite(h)&&Number.isFinite(m))setEnvironment({hour:h+m/60});};
     for(const k of ['weather','season'])body.querySelectorAll('[data-env-'+k+']').forEach(b=>b.onclick=()=>setEnvironment({[k]:b.getAttribute('data-env-'+k)}));
+    body.querySelectorAll('[data-env-nightmode]').forEach(b=>b.onclick=()=>setEnvironment({nightMode:b.dataset.envNightmode}));
     el('ambience-on').onclick=()=>setAmbience(!audioState.ambience);
     el('sound-mute').onclick=()=>{audioState.muted=!audioState.muted;audioLevels()};
     el('sound-volume').oninput=e=>{audioState.volume=Number(e.target.value)/100;audioLevels()};

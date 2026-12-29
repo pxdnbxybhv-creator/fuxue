@@ -1,0 +1,269 @@
+/* 拂雪 · 江南灶间. Natural local serif, handmade game objects, no permanent HUD. */
+.fxk-dialog {
+  --fxk-ink:#344639;--fxk-accent:#6d865b;--fxk-accent-dark:#425d43;--fxk-paper:#f0e5c9;--fxk-hair:#a9956d5c;
+  max-width:none;width:min(95vw,1168px);max-height:calc(100dvh - 22px);
+  margin:auto;padding:0;background:#d9c7a2;color:var(--fxk-ink);
+  border:1px solid #82714e;border-radius:15px;overflow:auto;overscroll-behavior:contain;
+  box-shadow:0 25px 85px #111610b0,0 0 0 5px #564e303d;
+  font-family:"Songti SC","STSong","Noto Serif SC","Noto Serif CJK SC",Georgia,serif;font-size:14px;
+}
+.fxk-dialog[data-season="summer"]{--fxk-accent:#527c75;--fxk-accent-dark:#38615b}
+.fxk-dialog[data-season="autumn"]{--fxk-accent:#9a7949;--fxk-accent-dark:#735638}
+.fxk-dialog[data-season="winter"]{--fxk-accent:#778a8c;--fxk-accent-dark:#435d60}
+.fxk-dialog::backdrop {background:#112019a9;backdrop-filter:blur(3px)}
+.fxk-dialog:not([open]),.fxk-dialog [hidden]{display:none!important}
+.fxk-shell {padding:clamp(14px,2.3vw,26px);min-width:0;background:
+  radial-gradient(ellipse at 13% 12%,#fff6dc85,transparent 54%),
+  radial-gradient(ellipse at 100% 80%,#d1b98455,transparent 65%),
+  repeating-linear-gradient(0deg,#6e5b3006 0px,#6e5b3006 1px,#f1e7ca00 1px,#f1e7ca00 5px),
+  var(--fxk-paper);border-radius:inherit}
+.fxk-dialog button {font:inherit;color:inherit;cursor:pointer;min-height:36px;border:1px solid #93835d80;background:#e5d6b4dd;border-radius:5px;padding:6px 11px;touch-action:manipulation}
+.fxk-dialog button:disabled {cursor:default;opacity:.55}
+.fxk-dialog button:not(:disabled):hover {background:#e9dbba}
+.fxk-dialog button:focus-visible,.fxk-dialog [tabindex="0"]:focus-visible {outline:2px solid #578767;outline-offset:3px}
+.fxk-header{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-bottom:15px;border-bottom:1px solid var(--fxk-hair)}
+.fxk-brand{display:flex;align-items:center;gap:13px}
+.fxk-seal {width:45px;height:45px;display:grid;place-items:center;font-size:28px;line-height:1;color:#efddbb;background:#934f3f;border-radius:3px;border:1px solid #773d32;box-shadow:inset 0 0 0 2px #994f40,inset 0 0 0 3px #d59a7e80}
+.fxk-overline{font-size:10px;letter-spacing:.18em;color:#797553}
+.fxk-header h2{font-weight:600;letter-spacing:.09em;margin:3px 0 0;line-height:1.04;font-size:clamp(25px,3.4vw,39px)}
+.fxk-header h2 small{font-weight:400;font-size:13px;letter-spacing:.12em;color:#8b7754;margin-left:8px}
+.fxk-day{margin-left:auto;display:flex;align-items:center;gap:11px;color:#77694c;white-space:nowrap}
+.fxk-day span {display:inline-flex;align-items:center;justify-content:center;min-width:47px;min-height:32px;padding:2px 8px;color:#f6e8c8;background:var(--fxk-accent-dark);border-radius:50% 45% 46% 50% / 48% 51% 43% 52%;font-size:12px;letter-spacing:.12em}
+.fxk-day strong{font-size:13px;font-weight:500}
+.fxk-close{min-height:44px!important;white-space:nowrap;background:#e8dbbd!important}
+.fxk-close span{font:20px sans-serif;color:#786046;margin-left:8px}
+.fxk-tabs{display:flex;align-items:center;gap:7px;margin:14px 0}
+.fxk-tabs button{min-height:40px;border:0;background:transparent;color:#877754;padding:7px 17px;letter-spacing:.09em;border-radius:3px}
+.fxk-tabs button[aria-pressed=true]{background:var(--fxk-accent-dark);color:#f6ead0;box-shadow:0 2px 5px #54492825}
+.fxk-cook-page{display:grid;grid-template-columns:minmax(175px,22%) minmax(0,1fr);gap:18px}
+.fxk-cookbook{min-width:0;border-right:1px solid #9c855b55;padding-right:12px;display:flex;flex-direction:column}
+.fxk-aside-title{font-size:19px;letter-spacing:.18em;display:flex;align-items:baseline;justify-content:space-between;padding:2px 5px 9px;border-bottom:1px solid var(--fxk-hair)}
+.fxk-aside-title small{font-size:10px;letter-spacing:.07em;color:#927e56}
+.fxk-recipes{max-height:430px;overflow:auto;scrollbar-width:thin;scrollbar-color:#a69a74 transparent;padding:5px 2px}
+.fxk-dialog .fxk-recipe{width:100%;display:flex;align-items:center;justify-content:space-between;gap:4px;text-align:left;min-height:51px;margin:0 0 4px;border:1px solid transparent;background:transparent;padding:7px 6px;line-height:1.3;border-radius:4px}
+.fxk-recipe strong{font-size:14px;font-weight:600;display:block;color:#394639}
+.fxk-recipe small{display:block;font-size:10px;margin-top:4px;color:#8a7a59;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.fxk-recipe span{min-width:0}
+.fxk-recipe i{font-size:10px;font-style:normal;letter-spacing:.05em;padding:3px 4px;border:1px solid #b0a4738b;color:#658354;border-radius:2px;white-space:nowrap}
+.fxk-recipe-unavailable i{color:#a26d53;border-color:#b89a7980}
+.fxk-dialog .fxk-recipe[aria-pressed=true]{background:#b8c19a66;border-color:#89936b8c;box-shadow:inset 3px 0 0 var(--fxk-accent)}
+.fxk-recipe[aria-pressed=true] strong{color:#304a38}
+.fxk-folio-note{margin:auto 0 0;padding:12px 6px 0;color:#9c8a63;font-size:11px;line-height:1.5;letter-spacing:.05em}
+.fxk-work{min-width:0}
+.fxk-recipe-title{min-width:0;display:flex;justify-content:space-between;align-items:flex-end;gap:14px;padding:3px 0 10px;border-bottom:1px solid var(--fxk-hair)}
+.fxk-recipe-title h3,.fxk-jar-intro h3{font-size:clamp(21px,2.7vw,30px);font-weight:500;letter-spacing:.10em;margin:3px 0 0;color:#394e3e}
+.fxk-recipe-desc{font-size:12px;color:#857554;line-height:1.55;max-width:31ch;text-align:right}
+.fxk-ingredient-tray{margin:10px 0;min-height:96px;background:linear-gradient(#bbaa7f20,#a08a5620);border:1px solid #af9c7152;border-radius:8px;padding:8px 10px;display:flex;gap:10px;align-items:center}
+.fxk-tray-title{writing-mode:vertical-rl;font-size:13px;white-space:nowrap;letter-spacing:.12em;color:#786642;padding:4px}
+.fxk-tray-title small{display:block;font-size:9px;color:#9b8b67;letter-spacing:.04em;padding-top:4px}
+.fxk-ingredients{display:flex;gap:7px;flex-wrap:wrap;min-width:0;flex:1}
+.fxk-dialog .fxk-ingredient{position:relative;display:grid;grid-template-columns:52px minmax(0,1fr);grid-template-rows:auto auto;min-width:108px;max-width:150px;flex:1;gap:0 5px;align-items:center;min-height:64px;padding:6px 7px;text-align:left;border:1px solid #aa976b8a;background:#f2e7cda0;border-radius:5px;touch-action:none;user-select:none;-webkit-user-select:none}
+.fxk-ingredient-art{display:block;width:100%;height:100%;max-width:74px;pointer-events:none}
+.fxk-ingredient>.fxk-ingredient-art{grid-row:span 2;width:50px;height:50px}
+.fxk-ingredient strong{font-size:13px;font-weight:500}
+.fxk-ingredient small{font-size:9px;white-space:nowrap;color:#8c7c5e}
+.fxk-dialog .fxk-ingredient.selected,.fxk-dialog .fxk-grain-token.selected{border-color:#698958;box-shadow:0 0 0 2px #729c6c57;background:#d4d8b5}
+.fxk-empty-copy{font-size:13px;color:#9b8d70}
+.fxk-counter{
+  position:relative;display:grid;grid-template-columns: minmax(0,1.10fr) minmax(0,1.17fr) minmax(110px,.68fr);
+  align-items:stretch;gap:9px;padding:13px 11px 12px;
+  background:
+    linear-gradient(145deg,#93775588,#5c4438b8),
+    url('./assets/cooking/wood_table_worn_diff_2k.jpg') center/cover;
+  border:1px solid #59402f;border-radius:10px;box-shadow:inset 0 2px 1px #dbc59e48,inset 0 -6px 12px #49332370,0 4px 10px #66513b38;
+  color:#f0e4c9;touch-action:manipulation;user-select:none;-webkit-user-select:none
+}
+.fxk-prep,.fxk-wok-area,.fxk-plate-zone{position:relative;display:flex;flex-direction:column;min-width:0;align-items:center;border-radius:7px;border:1px solid transparent;padding:5px 4px}
+.fxk-step-label{align-self:flex-start;color:#f1e2c4;font-size:12px;letter-spacing:.16em;text-shadow:0 1px 2px #422f20}
+.fxk-cutting{
+  position:relative;touch-action:none;width:100%;aspect-ratio:1.04;min-height:142px;max-height:218px;
+  border-radius:12px 10px 13px 9px;border:2px solid #af8a56;
+  background:
+    linear-gradient(160deg,#e6cba368,#c39e6763),
+    url('./assets/cooking/wood_table_worn_diff_2k.jpg') center/cover;
+  box-shadow:inset 0 2px 4px #f8e0b995,inset 0 -8px 10px #805b393f,0 4px 9px #1f1715a0;
+  margin:12px 0 9px;overflow:hidden
+}
+.fxk-cutting::before {content:"";position:absolute;inset:7px;border:1px solid #92724d84;border-radius:8px;pointer-events:none}
+.fxk-prep-content{position:absolute;inset:13% 8% 30%;display:flex;align-items:center;justify-content:center;align-content:center;flex-wrap:wrap;gap:0}
+.fxk-dialog .fxk-board-piece{width:43px;height:43px;min-height:0;padding:0;border:0;background:transparent;transform:rotate(calc(var(--p)*21deg - 19deg));cursor:pointer}
+.fxk-board-piece .fxk-ingredient-art{filter:drop-shadow(0 3px 2px #55422c4d)}
+.fxk-prep.chopped .fxk-board-piece{transform:scale(.82) rotate(calc(var(--p)*28deg))}
+.fxk-empty-board{font-size:18px;letter-spacing:.26em;color:#9672459d}
+.fxk-cleaver{position:absolute;width:62%;max-width:150px;right:4%;bottom:1%;transform:rotate(-12deg);transform-origin:80% 40%;pointer-events:none}
+.fxk-cleaver-art{display:block;width:100%;height:auto;filter:drop-shadow(0 2px 2px #523c2c99)}
+.fxk-prep.cut-hit .fxk-cleaver{animation:fxk-chop .20s ease-out}
+@keyframes fxk-chop{0%{transform:translateY(-13px) rotate(-23deg)}70%{transform:translateY(-2px) rotate(-1deg)}100%{transform:rotate(-12deg)}}
+.fxk-dialog .fxk-transfer{
+ position:absolute;bottom:8%;left:7%;border-radius:45% 45% 40% 40%;width:77px;height:46px;min-height:0;
+ display:grid;place-content:center;color:#354c39;font-size:12px;line-height:1.17;font-weight:600;background:#c0c9a9;
+ border:2px solid #6d927c;box-shadow:0 3px 5px #392b1e7d;touch-action:none
+}
+.fxk-transfer small{font-size:9px;font-weight:400;color:#5b775f}
+.fxk-step-footer{display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;line-height:1.35;min-width:0;margin-top:auto}
+.fxk-step-footer span,.fxk-pot-hint,.fxk-plate-caption{font-size:11px;text-shadow:0 1px 2px #221c15;color:#f1e1c0}
+.fxk-counter button:not(.fxk-board-piece):not(.fxk-transfer):not(.fxk-serve-drag){background:#e9d6ac;color:#4b442e;border-color:#b69c6d;min-height:31px;font-size:11px;padding:5px 8px;white-space:nowrap}
+.fxk-wok{
+  position:relative;width:min(100%,208px);aspect-ratio:1;min-height:135px;max-height:211px;margin:11px auto 4px;border-radius:50%;
+  background:radial-gradient(circle at 45% 40%,#111b1d 0%,#262c28 52%,#141a18 66%,#8c8e7e 69%,#2b2d24 72%,#181712 77%);
+  border:2px solid #171915;box-shadow:0 6px 9px #1a1209ab,inset 0 2px 3px #a49d82bb,0 0 3px #887a5d7c;
+}
+.fxk-wok-inner {position:absolute;inset:13%;border-radius:50%;touch-action:none;overflow:visible;
+  background:radial-gradient(ellipse at 39% 39%,#242b22,#121812 68%,#2b3028 94%);
+  box-shadow:inset 0 3px 11px #080d08aa,inset -2px -2px 9px #7974523a}
+.fxk-wok-handle{position:absolute;right:-7%;top:36%;width:29%;height:12%;background:linear-gradient(#907044,#49331f,#352919);border:1px solid #2c2117;border-radius:5px 9px 9px 5px;transform:rotate(-6deg);box-shadow:0 3px 5px #1c1715a0;pointer-events:none}
+.fxk-wok-spoon{position:absolute;right:14%;top:8%;width:43%;height:7%;border-radius:12px;background:linear-gradient(#d0b67e,#8f6e3b,#bf9755);transform:rotate(-31deg);transform-origin:right center;box-shadow:0 3px 4px #1d1a10a0;pointer-events:none}
+.fxk-wok-spoon::before{content:"";position:absolute;left:-18%;top:-53%;width:39%;height:215%;border-radius:50%;background:radial-gradient(#b88f51,#896433);border:1px solid #684d30}
+.fxk-wok-food,.fxk-plated-food{
+  position:absolute;width:72%;height:72%;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;
+  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0;
+  filter:drop-shadow(0 2px 2px #15120c75);
+}
+.fxk-wok-food span,.fxk-plated-food span{width:48%;height:48%;transform:rotate(calc(var(--i)*57deg - 22deg));display:grid;place-items:center}
+.fxk-wok-food .fxk-ingredient-art,.fxk-plated-food .fxk-ingredient-art{width:100%;height:100%}
+.fxk-wok-area.cooking .fxk-wok {box-shadow:0 7px 10px #15140bac,inset 0 2px 3px #c3b6903d,0 0 calc(9px + 10px*var(--fxk-heat)) #bc783764}
+.fxk-steam{position:absolute;inset:0;display:none;pointer-events:none}
+.fxk-wok-area.cooking .fxk-steam{display:block}
+.fxk-steam i{position:absolute;left:25%;top:36%;width:25%;height:22%;border-radius:50%;filter:blur(6px);background:#fbf4d17f;animation:fxk-vapor 2s infinite linear;opacity:0}
+.fxk-steam i:nth-child(2){left:48%;animation-delay:.7s}
+.fxk-steam i:nth-child(3){left:39%;animation-delay:1.3s}
+@keyframes fxk-vapor{0%{opacity:0;transform:translateY(6px) scale(.7)}32%{opacity:.53}100%{opacity:0;transform:translateY(-65px) scale(1.8)}}
+.fxk-dialog .fxk-serve-drag{position:absolute;top:65%;left:50%;transform:translateX(-50%);min-height:32px;white-space:nowrap;border:1px solid #b3c19c;background:#bacdac;color:#314537;box-shadow:0 2px 6px #182317aa;touch-action:none;font-size:11px}
+.fxk-pot-hint{min-height:16px;text-align:center;line-height:1.35;margin:2px}
+.fxk-firebar{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:auto;width:100%}
+.fxk-dial{position:relative;width:47px;min-width:47px;height:60px;display:flex;align-items:center;flex-direction:column;justify-content:center;touch-action:none;cursor:grab}
+.fxk-dial[aria-disabled=true]{opacity:.6;cursor:default}
+.fxk-dial-knob{position:relative;width:43px;height:43px;border-radius:50%;background:radial-gradient(circle at 40% 30%,#b6a27b,#69573b 46%,#463620 65%,#292218 76%);border:2px solid #c2ac7a;box-shadow:1px 3px 5px #2a211a9c;transform:rotate(var(--heat-angle,-130deg))}
+.fxk-dial-knob i{position:absolute;top:5px;left:50%;width:3px;height:12px;background:#e9bea6;border-radius:2px;transform:translateX(-50%);box-shadow:0 0 2px #e3d090}
+.fxk-dial small{font-size:10px;text-shadow:0 1px 2px #392b1c}
+.fxk-heat-info{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px;line-height:1.15;font-size:10px;color:#e7d6b6;white-space:nowrap}
+.fxk-gauge{height:5px;background:#2f2b20a0;border-radius:3px;overflow:hidden}
+.fxk-gauge-fill{display:block;height:100%;width:0;background:#c3c995;transition:width .10s linear;border-radius:3px}
+.fxk-gauge.hot .fxk-gauge-fill{background:#e6ab74}
+.fxk-plate-zone{justify-content:flex-start}
+.fxk-plate{position:relative;width:min(100%,147px);aspect-ratio:1.0;margin:29px auto 7px}
+.fxk-plate-art{display:block;width:100%;height:100%;filter:drop-shadow(0 3px 4px #28251a72);pointer-events:none}
+.fxk-plated-food{width:67%;height:57%;top:49%}
+.fxk-plate-caption{margin:3px 0 10px;text-align:center;min-height:29px;line-height:1.35}
+.fxk-plate-zone [data-action=serve]{margin-top:auto}
+.fxk-over{outline:2px dashed #f0e5bb;outline-offset:0;background:#b9cd9261!important}
+.fxk-dialog.dragging .fxk-prep,.fxk-dialog.dragging .fxk-wok-area,.fxk-dialog.dragging .fxk-jar-slot{border-color:#d0caa093}
+.fxk-ghost{position:fixed;left:0;top:0;z-index:2147483646;pointer-events:none;width:72px;height:72px;filter:drop-shadow(0 4px 8px #191a1588);opacity:.94}
+.fxk-ghost .fxk-ingredient-art{width:72px;height:72px}
+.fxk-work-footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-top:12px;min-height:49px}
+.fxk-work-footer>span{flex:1;line-height:1.4;color:#667350;font-size:11px}
+.fxk-work-footer button{background:var(--fxk-accent-dark);color:#f1e6c9;border-color:#667459;min-height:39px;white-space:nowrap}
+.fxk-work-footer button:not(:disabled):hover{background:var(--fxk-accent)}
+.fxk-status{font-size:12px;color:#63704f;letter-spacing:.04em;min-height:30px;line-height:1.5;margin:12px 0 0;padding:10px 3px 0;border-top:1px solid var(--fxk-hair)}
+.fxk-status.fxk-alert{color:#9c573d}
+.fxk-jar-intro{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 4px 12px;border-bottom:1px solid var(--fxk-hair)}
+.fxk-jar-intro p{font-size:13px;line-height:1.6;color:#857654;margin:8px 0 0;max-width:58ch}
+.fxk-dialog .fxk-grain-token{display:grid;grid-template-columns:55px 1fr;grid-template-rows:auto auto;gap:0 10px;align-items:center;padding:7px 12px;text-align:left;min-width:150px;touch-action:none}
+.fxk-grain-token .fxk-ingredient-art{grid-row:span 2;width:52px;height:52px}
+.fxk-grain-token span{font-size:16px;align-self:end}
+.fxk-grain-token small{font-size:11px;color:#8c7b58}
+.fxk-jars{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:16px 0;padding:14px 10px;background:linear-gradient(#b49b7085,#886948a8),url('./assets/cooking/wood_table_worn_diff_2k.jpg') center/cover;border-radius:8px;border:1px solid #9f8259}
+.fxk-jar-slot{position:relative;display:flex;align-items:center;flex-direction:column;padding:8px 8px 12px;min-width:0;border:1px solid #8b6d4780;border-radius:8px;background:#efe2bdac;box-shadow:0 3px 9px #59452c3b}
+.fxk-jar-slot.ready{background:#dbe1bdcb;border-color:#738869}
+.fxk-jar-art{width:min(100%,164px);height:auto;filter:drop-shadow(0 4px 5px #51412b4f);pointer-events:none}
+.fxk-jar-slot.empty .fxk-jar-art{opacity:.83}
+.fxk-jar-number{color:#8d7850;font-size:11px;letter-spacing:.12em}
+.fxk-jar-slot strong{font-weight:500;font-size:15px;letter-spacing:.08em;color:#4a583b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.fxk-jar-slot small{font-size:11px;color:#8b7954;line-height:1.5;margin:6px 0}
+.fxk-jar-progress {width:77%;height:5px;border-radius:3px;overflow:hidden;background:#bba98075;margin:3px 0 10px}
+.fxk-jar-progress i{display:block;width:0;height:100%;background:var(--fxk-accent)}
+.fxk-jar-slot button{min-height:36px;white-space:nowrap;background:#e7d6aa}
+.fxk-jar-bottom{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.fxk-jar-bottom span{font-size:11px;color:#8c7a59;line-height:1.5}
+@media(max-width:860px){
+  .fxk-cook-page{grid-template-columns:minmax(155px,24%) minmax(0,1fr);gap:12px}
+  .fxk-cookbook{padding-right:7px}
+  .fxk-counter{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(84px,.63fr);padding:9px 6px;gap:4px}
+  .fxk-recipe-desc{max-width:22ch;font-size:11px}
+  .fxk-cutting{min-height:114px}
+  .fxk-wok{min-height:111px}
+  .fxk-board-piece{max-width:35px;height:35px!important}
+  .fxk-firebar{gap:3px;flex-wrap:wrap}
+  .fxk-dial{width:40px;min-width:40px;height:52px}
+  .fxk-dial-knob{width:36px;height:36px}
+  .fxk-heat-info{flex-basis:45%}
+  .fxk-firebar button,.fxk-step-footer button{padding:4px!important}
+}
+@media(max-width:640px){
+  .fxk-dialog{width:96vw;max-height:calc(100dvh - 12px)}
+  .fxk-shell{padding:12px}
+  .fxk-header{gap:7px;padding-bottom:10px}
+  .fxk-brand{gap:7px}
+  .fxk-seal{width:36px;height:36px;font-size:24px}
+  .fxk-header h2{font-size:24px}
+  .fxk-header h2 small{display:none}
+  .fxk-header .fxk-overline{font-size:9px}
+  .fxk-day{gap:5px}
+  .fxk-day span{min-width:34px;min-height:27px;font-size:10px}
+  .fxk-day strong{font-size:11px}
+  .fxk-close{padding:4px 7px!important;min-height:39px!important;font-size:11px!important}
+  .fxk-close span{font-size:16px;margin-left:3px}
+  .fxk-tabs{margin:9px 0}
+  .fxk-tabs button{min-height:36px;font-size:12px}
+  .fxk-cook-page{display:flex;flex-direction:column;gap:8px}
+  .fxk-cookbook{border-right:0;padding-right:0}
+  .fxk-aside-title{display:none}
+  .fxk-recipes{display:flex;overflow-x:auto;overflow-y:hidden;gap:4px;max-height:77px}
+  .fxk-dialog .fxk-recipe{min-width:120px;width:126px;margin:0;max-height:64px;flex:none}
+  .fxk-folio-note{display:none}
+  .fxk-recipe-title{padding:0 0 7px;align-items:center}
+  .fxk-recipe-title h3{font-size:22px}
+  .fxk-recipe-desc{font-size:11px;max-width:22ch}
+  .fxk-ingredient-tray{margin:6px 0;min-height:75px;padding:5px}
+  .fxk-tray-title{padding:0;font-size:11px}
+  .fxk-tray-title small{font-size:9px}
+  .fxk-dialog .fxk-ingredient{grid-template-columns:39px minmax(0,1fr);min-width:94px;max-width:134px;padding:4px;min-height:52px}
+  .fxk-ingredient .fxk-ingredient-art{width:39px;height:39px}
+  .fxk-ingredient small{font-size:8px}
+  .fxk-counter{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px}
+  .fxk-plate-zone{grid-column:1/-1;display:grid;grid-template-columns:1fr 70px 1fr auto;gap:5px;align-items:center;justify-items:center;padding:4px 2px;border-top:1px solid #e5cf9f55}
+  .fxk-plate-zone .fxk-step-label{align-self:center}
+  .fxk-plate{width:70px;margin:0}
+  .fxk-plate-caption{margin:0;font-size:11px;min-height:0}
+  .fxk-plate-zone button{margin:0}
+  .fxk-cutting{min-height:125px;max-height:160px;margin:7px 0 6px}
+  .fxk-wok{width:min(89%,156px);min-height:108px;margin:7px auto 3px}
+  .fxk-work-footer{font-size:11px;padding-top:8px}
+  .fxk-work-footer button{min-height:35px;padding:4px 7px;font-size:11px}
+  .fxk-status{margin-top:6px;padding-top:5px;font-size:11px}
+  .fxk-jar-intro{align-items:flex-start;gap:7px}
+  .fxk-jar-intro p{font-size:11px}
+  .fxk-jar-intro h3{font-size:23px}
+  .fxk-dialog .fxk-grain-token{min-width:103px;grid-template-columns:34px 1fr;padding:4px;gap:2px}
+  .fxk-grain-token .fxk-ingredient-art{width:34px;height:34px}
+  .fxk-grain-token span{font-size:13px}.fxk-grain-token small{font-size:9px}
+  .fxk-jars{gap:5px;padding:6px;margin:8px 0}
+  .fxk-jar-slot{padding:5px 2px}
+  .fxk-jar-slot strong{font-size:12px}
+  .fxk-jar-slot small{font-size:9px}
+  .fxk-jar-slot button{padding:4px;min-height:32px;font-size:10px}
+  .fxk-jar-bottom span{font-size:10px}
+  .fxk-jar-bottom button{font-size:11px}
+}
+@media(max-height:650px) and (min-width:641px){
+  .fxk-shell{padding:12px 18px}.fxk-header{padding-bottom:8px}.fxk-header h2{font-size:27px}
+  .fxk-seal{width:34px;height:34px;font-size:23px}.fxk-tabs{margin:7px 0}
+  .fxk-recipes{max-height:330px}.fxk-ingredient-tray{margin:5px 0;min-height:70px;padding:4px}
+  .fxk-dialog .fxk-ingredient{min-height:50px}
+  .fxk-cutting{max-height:172px}.fxk-wok{max-height:168px}
+  .fxk-status{padding-top:6px;margin-top:5px;min-height:0}
+}
+@media(prefers-reduced-motion:reduce){.fxk-steam i,.fxk-prep.cut-hit .fxk-cleaver{animation:none}.fxk-gauge-fill{transition:none}}
+/* Fit all three direct-operation stations and the status line on the 11" landscape tablet. */
+@media(min-width:641px){
+  .fxk-shell{padding:clamp(13px,1.7vw,22px)}
+  .fxk-header{padding-bottom:11px}
+  .fxk-tabs{margin:10px 0}
+  .fxk-ingredient-tray{min-height:77px;margin:8px 0;padding:6px 9px}
+  .fxk-tray-title{writing-mode:horizontal-tb;display:flex;flex-direction:column;align-items:flex-start;gap:5px;white-space:normal;max-width:76px;line-height:1.3}
+  .fxk-tray-title small{padding-top:0;line-height:1.4}
+  .fxk-cutting{max-height:193px}
+  .fxk-wok{max-height:186px;max-width:186px}
+  .fxk-recipes{max-height:405px}
+  .fxk-status{margin-top:9px;padding-top:7px}
+}

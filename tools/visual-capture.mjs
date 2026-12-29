@@ -2,8 +2,8 @@
 // A fixed-camera laboratory render (SDR) with full scene occlusion. No camera fitting.
 import{createServer}from'node:http';import{readFile,stat,writeFile,mkdir}from'node:fs/promises';import path from'node:path';import{fileURLToPath}from'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),spec=JSON.parse(await readFile(path.join(root,'tools/visual-scenarios.json'),'utf8'));
-const out=path.resolve(process.argv[2]||'visual-output'),split=process.argv[3]||'dev',labels=(process.argv[4]||'scanned').split(',');
-if(!['dev','holdout','all'].includes(split)||labels.some(x=>!['procedural','scanned'].includes(x)))throw Error('Usage: node tools/visual-capture.mjs <out> dev|holdout|all procedural,scanned');
+const out=path.resolve(process.argv[2]||'visual-output'),split=process.argv[3]||'dev',labels=(process.argv[4]||'candidate').split(',');
+if(!['dev','holdout','all'].includes(split)||labels.some(x=>!/^[-_a-z0-9]+$/.test(x)))throw Error('Usage: node tools/visual-capture.mjs <out> dev|holdout|all baseline|candidate');
 const types={html:'text/html',js:'text/javascript',css:'text/css',json:'application/json',jpg:'image/jpeg',png:'image/png',webp:'image/webp',svg:'image/svg+xml',mp3:'audio/mpeg',woff2:'font/woff2'};
 const server=createServer(async(q,r)=>{try{const u=new URL(q.url,'http://qa'),f=path.resolve(root,'.'+decodeURIComponent(u.pathname==='/'?'/index.html':u.pathname));if(!f.startsWith(root+path.sep)||!(await stat(f)).isFile())throw 404;r.writeHead(200,{'content-type':types[path.extname(f).slice(1)]||'application/octet-stream'});r.end(await readFile(f))}catch{r.writeHead(404);r.end()}});await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
@@ -12,7 +12,7 @@ try{
  await p.evaluate(()=>{__fuxue.engine.stop();__fuxue.engine.setQuality('low');__fuxue.engine.stop()});
  const views=spec.scenarios.filter(q=>split==='all'||q.split===split);const {scenarios,...protocol}=spec;
  for(const label of labels){
-  const dir=path.join(out,label);await mkdir(dir,{recursive:true});await p.evaluate(l=>__fuxue.room.userData.setFloorQuality(l==='scanned'?'high':'low'),label);
+  const dir=path.join(out,label);await mkdir(dir,{recursive:true});await p.evaluate(()=>__fuxue.world.setQuality('high'));
   await p.waitForFunction(()=>{let ready=true;__fuxue.engine.scene.traverse(o=>{const m=o.material;if(!m)return;for(const a of Array.isArray(m)?m:[m])for(const k of ['map','normalMap','roughnessMap','bumpMap'])if(a[k]?.isTexture&&!a[k].isDataTexture&&!a[k].isRenderTargetTexture&&!a[k].image?.width)ready=false});return ready},null,{timeout:90000});
   for(const v of views){
    const frames=await p.evaluate(async({v,spec})=>{

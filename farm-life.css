@@ -1,0 +1,16 @@
+/* A transient field journal; the property and animals remain tangible in the scene. */
+.fxfarm-root{position:fixed;inset:0;z-index:220;display:grid;place-items:center;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:#16231be8;color:#eddfbd;font-family:"Songti SC","Noto Serif CJK SC","PingFang SC",serif;overflow:auto;overscroll-behavior:contain}
+.fxfarm-root[hidden]{display:none!important}.fxfarm-root *{box-sizing:border-box}
+.fxfarm-panel{width:min(670px,100%);max-height:92dvh;overflow:auto;display:grid;gap:14px;padding:clamp(18px,3vw,36px);border:1px solid #bead85;background:linear-gradient(130deg,#303b2f,#212b23);box-shadow:0 12px 55px #07160d80}
+.fxfarm-panel header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #a4936b72;padding-bottom:12px}
+.fxfarm-panel header small{font-size:12px;letter-spacing:.14em;color:#c8b899}.fxfarm-panel h2{font-size:30px;line-height:1.1;font-weight:500;letter-spacing:.14em;margin:.4rem 0 0;color:#f2e4c3}
+.fxfarm-panel button{min-height:44px;padding:8px 13px;font:inherit;color:#f2e2bc;background:#3c4b39;border:1px solid #b2a17c91;border-radius:3px;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.fxfarm-panel button:hover,.fxfarm-panel button:focus-visible{border-color:#e1c68f;outline:2px solid #c9aa71;outline-offset:2px}
+.fxfarm-panel button:disabled{opacity:.38;cursor:not-allowed}
+.fxfarm-intro{font-size:14px;color:#d9c9a8;line-height:1.65;margin:0}
+.fxfarm-content{display:grid;gap:8px}.fxfarm-seeds{grid-template-columns:repeat(3,minmax(0,1fr))}
+.fxfarm-seeds button{min-height:66px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;text-align:left}
+.fxfarm-seeds b{font-size:16px;font-weight:500}.fxfarm-seeds small{font-size:11px;letter-spacing:0;line-height:1.4;color:#d6c9a8}
+.fxfarm-content progress{width:100%;height:14px;accent-color:#b1ba82}
+.fxfarm-foot{display:flex;align-items:center;justify-content:space-between;gap:7px;border-top:1px solid #a4936b55;padding-top:12px;font-size:13px;color:#d0c0a3}
+@media(max-width:600px){.fxfarm-panel{gap:9px;padding:14px}.fxfarm-panel h2{font-size:24px}.fxfarm-seeds{grid-template-columns:1fr 1fr}.fxfarm-seeds button{padding:6px;min-height:58px}.fxfarm-seeds b{font-size:14px}.fxfarm-seeds small{font-size:10px}.fxfarm-intro{font-size:13px}}

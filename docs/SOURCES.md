@@ -8,3 +8,9 @@
 - V2：木构、亭台、水岸与水面实现见[建筑及窗景署名](../assets/room/ATTRIBUTION.md)，琴棋书画工作台见[四艺文房](../assets/arts-furniture/ATTRIBUTION.md)。围棋、书法和绘画纸面为本项目实现。
 - [声音逐项来源及许可](../assets/audio/ATTRIBUTION.md)：自然水声、鸟鸣、昆虫、风雨由许可允许再分发的现场录音剪辑；古琴使用可独立拨响的单音，不含现成乐曲或自动播放的旋律。不是在本项目所示的虚构宅院现场录制。
 - 手记／四艺菜单字形使用本地裁剪的 Noto Serif CJK SC Regular [来源及 OFL 授权](../assets/fonts/ATTRIBUTION.md)。界面结构参考作者指定的「圣诞雪仗」家园玩法思路，未复制该仓库的代码、字库、图标或美术资源。
+
+## V3 · 江南宅院
+- [完整实测建筑、岸石、木地板、草木和无图远山](../assets/world/SOURCES.md)：原创建筑地形，使用 Poly Haven CC0 实物扫描 PBR 贴在真实表面，不用整幅风景照片模拟可游玩世界。
+- [天空照明资产与许可](../assets/engine/SOURCES.md)：四时灯光及反射所用 Poly Haven CC0 HDRI。新可见天空为程序化大气。
+- [私人寝室/书案陈设与公版山画](../assets/private-study/ATTRIBUTION.md)；[厨房材质及来源](../assets/cooking/ATTRIBUTION.md)；[猫、鸭、鸡三维模型来源、个别许可](../assets/farm/SOURCES.md)。
+- 毛笔题签采用本地 OFL 字体 [Ma Shan Zheng 的裁剪来源](../assets/fonts/SOURCES.md) 与[授权全文](../assets/fonts/OFL-brush.txt)。古籍大段原文仍用清晰宋体。

@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 3,
   "viewport": [
     640,
     420
@@ -9,22 +9,22 @@
   "output": "SDR/ACES-filmic",
   "scenarios": [
     {
-      "id": "entry-floor",
+      "id": "sleep-silhouette",
       "split": "dev",
-      "object": "floor",
+      "object": "sleep",
       "eye": [
-        2.13,
-        1.54,
-        2.78
+        5.95,
+        1.55,
+        0.55
       ],
       "target": [
-        -0.76,
-        0.9,
-        -1.19
+        7.67,
+        1.14,
+        -1.8
       ],
-      "hour": 17,
+      "hour": 16.15,
       "weather": "clear",
-      "season": "winter"
+      "season": "autumn"
     },
     {
       "id": "pot-front",
@@ -99,22 +99,22 @@
       "season": "winter"
     },
     {
-      "id": "unseen-floor",
+      "id": "holdout-sleep-corner",
       "split": "holdout",
-      "object": "floor",
+      "object": "sleep",
       "eye": [
-        -1.9,
-        1.47,
-        1.86
+        5.42,
+        1.45,
+        -0.92
       ],
       "target": [
-        0.48,
-        0.76,
-        -1.05
+        8.05,
+        0.94,
+        -1.88
       ],
-      "hour": 9,
+      "hour": 9.25,
       "weather": "cloudy",
-      "season": "spring"
+      "season": "autumn"
     },
     {
       "id": "unseen-lamp",
@@ -135,22 +135,22 @@
       "season": "autumn"
     },
     {
-      "id": "unseen-floor-oblique",
+      "id": "holdout-sleep-late",
       "split": "holdout",
-      "object": "floor",
+      "object": "sleep",
       "eye": [
-        1.56,
-        1.82,
-        -1.88
+        6.48,
+        1.39,
+        -1.12
       ],
       "target": [
-        -0.7,
-        0.53,
-        1.12
+        8.2,
+        0.72,
+        -2.35
       ],
-      "hour": 16.75,
+      "hour": 19.5,
       "weather": "clear",
-      "season": "autumn"
+      "season": "winter"
     }
   ]
 }

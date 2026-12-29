@@ -1,0 +1,50 @@
+[
+  {
+    "asset": "fine_grained_wood",
+    "map": "diff",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/fine_grained_wood/fine_grained_wood_col_4k.jpg",
+    "md5": "50cba9a39e97c3063d87cb0a9db1f106",
+    "output": "wood-diff.webp",
+    "bytes": 2084206
+  },
+  {
+    "asset": "fine_grained_wood",
+    "map": "norm",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/fine_grained_wood/fine_grained_wood_nor_gl_2k.jpg",
+    "md5": "24423b733087ca4cefe5833d131a1f62",
+    "output": "wood-norm.webp",
+    "bytes": 351894
+  },
+  {
+    "asset": "fine_grained_wood",
+    "map": "arm",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/fine_grained_wood/fine_grained_wood_arm_2k.jpg",
+    "md5": "0fe2817c6f6005cdcbd934bba6aa6aa0",
+    "output": "wood-arm.webp",
+    "bytes": 1212940
+  },
+  {
+    "asset": "rough_linen",
+    "map": "diff",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_linen/rough_linen_diff_2k.jpg",
+    "md5": "1287d4d1183c511e4adc55b8d006d763",
+    "output": "linen-diff.webp",
+    "bytes": 1602450
+  },
+  {
+    "asset": "rough_linen",
+    "map": "norm",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_linen/rough_linen_nor_gl_2k.jpg",
+    "md5": "facad45539d3011e197bd87562ba1679",
+    "output": "linen-norm.webp",
+    "bytes": 1837462
+  },
+  {
+    "asset": "rough_linen",
+    "map": "arm",
+    "source": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_linen/rough_linen_arm_2k.jpg",
+    "md5": "e78a9e39e81a973cba797adfd83f9d88",
+    "output": "linen-arm.webp",
+    "bytes": 2295900
+  }
+]

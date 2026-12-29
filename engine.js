@@ -1,6 +1,9 @@
-// 拂雪 · 江南四时，a quiet first-person camera.
+// 拂雪 V3 · 江南四时，a quiet first-person camera across the estate.
 // Scene coordinates and all velocities are in metres and seconds.
 import * as THREE from 'three';
+import { createWorldNavigation } from './world-navigation.js';
+import { createSkyEnvironment,createInteriorProbes } from './sky-environment.js';
+import { createCandle } from './candle.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const EYE = 1.58, BODY = .19, STEP=1/100;
@@ -18,7 +21,7 @@ void main() {
 // between GL and WebGPU. No CPU frame readback, no wide-gamut-as-HDR shortcut.
 const displayFragment = `
 precision highp float;
-uniform sampler2D image; uniform sampler2D eyeDepth; uniform vec2 invProjection; uniform float contact; uniform float contactSamples; uniform float hdrBridge; uniform float sceneExposure;
+uniform sampler2D image; uniform sampler2D eyeDepth; uniform vec2 invProjection; uniform vec2 clipRange; uniform vec2 texelSize; uniform float aaStrength; uniform float contact; uniform float contactSamples; uniform float hdrBridge; uniform float sceneExposure;
 varying vec2 tex;
 vec3 srgb(vec3 c) {
   return mix(12.92*c, 1.055*pow(max(c,0.),vec3(1./2.4))-.055,step(vec3(.0031308),c));
@@ -27,12 +30,15 @@ vec3 srgb(vec3 c) {
 // front-facing planar surfaces stay unchanged. Eight stable local depth taps.
 vec3 pointAt(vec2 uv) {
   float z=texture2D(eyeDepth,uv).r;
-  float d=.035*45./(45.-(45.-.035)*z);
+  float d=clipRange.x*clipRange.y/(clipRange.y-(clipRange.y-clipRange.x)*z);
   return vec3((uv*2.-1.)*invProjection*d,-d);
 }
 float localContact() {
   if(contact<.01)return 1.;
   vec3 p=pointAt(tex),nx=dFdx(p),ny=dFdy(p);
+  // A depth discontinuity is a silhouette, not a planar contact normal. Suppress
+  // the unstable derivative there rather than painting a false dark/white outline.
+  if(max(length(nx),length(ny))>max(.082,-p.z*.035))return 1.;
   vec3 n=cross(nx,ny);n*=inversesqrt(max(1.e-16,dot(n,n)));
   float occ=0.;
   for(int i=0;i<16;i++){
@@ -47,8 +53,35 @@ float localContact() {
   }
   return 1.-min(.33,occ*.64/contactSamples)*contact;
 }
+float edgeLuma(vec3 c){
+  c=max(c*sceneExposure,0.);
+  vec3 f=clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);
+  return sqrt(dot(f,vec3(.2126,.7152,.0722)));
+}
+// A spatial, contrast gated diagonal resolve after MSAA; only strong staircase
+// edges are filtered along their tangent. It doesn't blur flat textures, UI,
+// or history across frames, and preserves linear radiance until display mapping.
+vec3 resolveEdges(vec2 uv){
+  vec3 m=texture2D(image,uv).rgb;
+  if(aaStrength<.02)return m;
+  vec3 a=texture2D(image,uv+texelSize*vec2(-1.,1.)).rgb,b=texture2D(image,uv+texelSize).rgb;
+  vec3 c=texture2D(image,uv-texelSize).rgb,d=texture2D(image,uv+texelSize*vec2(1.,-1.)).rgb;
+  float lm=edgeLuma(m),la=edgeLuma(a),lb=edgeLuma(b),lc=edgeLuma(c),ld=edgeLuma(d);
+  float lo=min(lm,min(min(la,lb),min(lc,ld))),hi=max(lm,max(max(la,lb),max(lc,ld))),contrast=hi-lo;
+  if(contrast<max(.058,hi*.148))return m;
+  vec2 dir=vec2(-((la+lb)-(lc+ld)),(la+lc)-(lb+ld));
+  float mag=max(max(abs(dir.x),abs(dir.y)),.001);
+  if(mag<.018)return m;
+  dir=clamp(dir/(min(abs(dir.x),abs(dir.y))+max(.012,(la+lb+lc+ld)*.022)),vec2(-3.25),vec2(3.25))*texelSize;
+  vec3 inner=.5*(texture2D(image,uv+dir*.26).rgb+texture2D(image,uv-dir*.26).rgb);
+  vec3 outer=inner*.62+.19*(texture2D(image,uv+dir*.60).rgb+texture2D(image,uv-dir*.60).rgb);
+  float l=edgeLuma(outer);
+  vec3 resolved=(l<lo||l>hi)?inner:outer;
+  float weight=aaStrength*smoothstep(max(.058,hi*.148),max(.20,hi*.30),contrast);
+  return mix(m,resolved,weight);
+}
 void main(){
-  vec3 c = max(texture2D(image,tex).rgb * sceneExposure * localContact(), 0.);
+  vec3 c = max(resolveEdges(tex) * sceneExposure * localContact(), 0.);
   // Filmic shoulder, with a little of the broad window highlights retained for EDR.
   vec3 film = clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);
   vec3 h = max(c-vec3(1.0),0.);
@@ -117,26 +150,38 @@ function makeLights(scene, renderer, coarse) {
   const sky=new THREE.HemisphereLight(0xe9eef1,0x8e725b,.86);
   const sun=new THREE.DirectionalLight(0xffead1,2.25);
   sun.position.set(-7.1,3.65,.85); sun.target.position.set(.10,.75,-.86);
-  sun.castShadow=true; sun.shadow.mapSize.set(coarse?1024:1536,coarse?1024:1536);
+  sun.castShadow=true;sun.shadow.autoUpdate=false;sun.shadow.needsUpdate=true; sun.shadow.mapSize.set(coarse?1024:1536,coarse?1024:1536);
   Object.assign(sun.shadow.camera,{left:-5.1,right:5.1,top:4.5,bottom:-4.3,near:.1,far:19});
   sun.shadow.camera.updateProjectionMatrix(); sun.shadow.normalBias=.0055; sun.shadow.bias=-.000075; sun.shadow.radius=1.8;
   // Translucent paper produces a broad local fill that falls away into the shelves.
   // Two lights outside the walls approximate its elongated opening, without extra shadow maps.
-  const wallBounce=new THREE.PointLight(0xffeee0,7.0,14,2),upperBounce=new THREE.PointLight(0xeaf2ff,6.0,14,2);
-  wallBounce.position.set(-5.55,1.90,1.15);upperBounce.position.set(-5.35,2.45,-1.45);
+  // Diffuse skylight is local to the actual openings, not a full-room brightening.
+  const aperture=(color,p,t,power,dist)=>{
+    const l=new THREE.SpotLight(color,power,dist,Math.PI*.405,1,2);l.position.set(...p);l.target.position.set(...t);scene.add(l.target);return l;
+  };
+  // Broad, inward-only diffuse sky transmission. The source is on the room side
+  // of the window and never throws a false orange bulb highlight back at the sash.
+  const wallBounce=aperture(0xfff0df,[-4.13,1.92,1.15],[-.55,.92,1.0],2.7,6.4);
+  const upperBounce=aperture(0xeaf2ff,[-4.12,2.08,-1.45],[-.55,1.0,-1.20],2.5,6.4);
+  const bedroomBounce=aperture(0xf4eee2,[6.90,1.75,1.30],[6.85,.84,-1.20],2.3,5.0);
+  const eastBounce=aperture(0xeaf2ff,[9.22,1.72,.24],[6.8,.9,.10],1.8,4.6);
+  const kitchenBounce=aperture(0xf2f4e8,[5.40,1.75,5.80],[7.65,.84,5.80],1.7,4.8);
   const ceilingBounce=new THREE.DirectionalLight(0xc7d8e5,.27);
   ceilingBounce.position.set(2.1,2.80,-.6); ceilingBounce.target.position.set(.2,.8,.4);
-  scene.add(sky,sun,sun.target,wallBounce,upperBounce,ceilingBounce,ceilingBounce.target);
+  scene.add(sky,sun,sun.target,wallBounce,upperBounce,bedroomBounce,eastBounce,kitchenBounce,ceilingBounce,ceilingBounce.target);
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate=false; renderer.shadowMap.needsUpdate=true;
-  const lamps=new THREE.Group();lamps.name='夜读灯光';
+  const lamps=new THREE.Group();lamps.name='庄园灯火';
   const nightFill=new THREE.HemisphereLight(0x9eb3cf,0x32271a,0);
   const wick=(x,y,z,c)=>{const l=new THREE.PointLight(c,0,7.5,2);l.position.set(x,y,z);lamps.add(l);return l;};
   const wallLampA=wick(-.42,2.44,2.87,0xffc186),wallLampB=wick(-3.18,2.44,2.87,0xffc186);
   // Coordinates correspond to the paper shade on the study table (if present).
   const deskLamp=wick(-1.07,1.072,-.965,0xffd39e),artLamp=wick(4.006,.955,1.37,0xffc98b);
+  const readLamp=wick(6.31,1.015,1.10,0xffb774);
+  const stoveLamp=wick(7.71,.29,5.15,0xff9939);stoveLamp.distance=2.2;
+  const moon=new THREE.DirectionalLight(0xb5c8ed,0);moon.position.set(-18,25,12);scene.add(moon);
   scene.add(lamps,nightFill);
-  return {sun,sky,wallBounce,upperBounce,ceilingBounce,nightFill,wallLampA,wallLampB,deskLamp,artLamp};
+  return {sun,sky,wallBounce,upperBounce,bedroomBounce,eastBounce,kitchenBounce,ceilingBounce,nightFill,wallLampA,wallLampB,deskLamp,artLamp,readLamp,stoveLamp,moon};
 }
 
 // Hour angle/season approximate a latitude of 31° N. Windows face west (-X).
@@ -151,7 +196,7 @@ function solarClock(hour,season){
 }
 
 function buildPrecipitation(scene,coarse){
-  const limit=coarse?680:1000,positions=new Float32Array(limit*6),flakes=new Float32Array(limit*3);
+  const limit=coarse?1450:2200,positions=new Float32Array(limit*6),flakes=new Float32Array(limit*3);
   const particles=Array.from({length:limit},(_,i)=>({x:-4.86-Math.random()*13,y:Math.random()*5.65-.4,z:Math.random()*18-9,p:Math.random()*7,s:.8+Math.random()*.5}));
   const rainGeo=new THREE.BufferGeometry();rainGeo.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));
   const rainMat=new THREE.LineBasicMaterial({color:0xbed2df,transparent:true,opacity:.31,depthWrite:false});
@@ -160,26 +205,41 @@ function buildPrecipitation(scene,coarse){
   if(ctx){const a=ctx.createRadialGradient(16,16,0,16,16,15.8);a.addColorStop(0,'rgba(255,255,255,.95)');a.addColorStop(.45,'rgba(255,255,255,.83)');a.addColorStop(1,'rgba(255,255,255,0)');ctx.fillStyle=a;ctx.fillRect(0,0,32,32);}
   const dust=new THREE.CanvasTexture(c);
   const snowGeo=new THREE.BufferGeometry();snowGeo.setAttribute('position',new THREE.BufferAttribute(flakes,3).setUsage(THREE.DynamicDrawUsage));
-  const snowMat=new THREE.PointsMaterial({color:0xfcf7f0,map:dust,size:.034,transparent:true,opacity:.88,alphaTest:.04,depthWrite:false,sizeAttenuation:true});
+  const snowMat=new THREE.PointsMaterial({color:0xfcf7f0,map:dust,size:.045,transparent:true,opacity:.88,alphaTest:.04,depthWrite:false,sizeAttenuation:true});
   const snow=new THREE.Points(snowGeo,snowMat);snow.visible=false;snow.frustumCulled=false;snow.renderOrder=3;
   scene.add(rain,snow);
-  let t=0;
-  function update(dt,env,high,enabled){
+  let t=0,initialized=false;let shelter=(x,z)=>x>-4.4&&x<4.4&&z>-3.2&&z<3.2;
+  let terrain=()=>NaN;
+  function setWorld(spec){
+    if(typeof spec?.isSheltered==='function')shelter=spec.isSheltered;
+    else shelter=(x,z)=>(x>-4.4&&x<4.4&&z>-3.2&&z<3.2)||(x>4.4&&x<9.4&&z>-3.2&&z<1.5)||(x>5.4&&x<9&&z>4.0&&z<7.65);
+    if(typeof spec?.heightAt==='function')terrain=spec.heightAt;
+  }
+  function update(dt,env,high,enabled,eye){
     rain.visible=env.weather==='rain';snow.visible=env.weather==='snow';
     if(!rain.visible&&!snow.visible)return;
     t+=dt;
     const count=enabled?(high?limit:Math.floor(limit*.70)):Math.floor(limit*.37);
     rainGeo.setDrawRange(0,count*2);snowGeo.setDrawRange(0,count);
     const dim=.42+.58*env.light;
-    rainMat.opacity=.36*dim;snowMat.opacity=.89*dim;
+    rainMat.opacity=.45*dim;rainMat.color.set(env.light>.35?0x93a9b9:0xd2e1ee);snowMat.opacity=.89*dim;
+    const cx=eye?.x||0,cz=eye?.z||0,r=high?12:10;
+    const respawn=(p,initial=false)=>{
+      p.x=cx+(Math.random()*2-1)*r;p.z=cz+(Math.random()*2-1)*r;
+      const h=terrain(p.x,p.z),base=Number.isFinite(h)?h:-.6;
+      p.y=base+(initial?Math.random()*6:.85*Math.random()+5.3);
+      if(shelter(p.x,p.z)&&p.y<3.7)p.y=4.0+Math.random()*2.1;
+    };
+    if(!initialized){for(const p of particles)respawn(p,true);initialized=true;}
     for(let i=0;i<count;i++){
       const p=particles[i];
       p.y-=dt*(rain.visible?7.2: .65)*p.s;
       p.x+=dt*(rain.visible?.68:.27+.14*Math.sin(t+p.p));
       p.z+=dt*(rain.visible?.33:.14*Math.cos(t*.8+p.p));
-      if(p.y<-.58||p.x>-4.76||p.z>9.3){p.y=4.2+Math.random()*1.5;p.x=-4.86-Math.random()*13;p.z=Math.random()*18-9;}
+      const surf=terrain(p.x,p.z),minimum=Number.isFinite(surf)?surf:-.6;
+      if(p.y<minimum||Math.abs(p.x-cx)>r+1||Math.abs(p.z-cz)>r+1||(shelter(p.x,p.z)&&p.y<3.65))respawn(p);
       if(rain.visible){
-        const j=i*6,len=.13*p.s;
+        const j=i*6,len=.16*p.s;
         positions[j]=p.x;positions[j+1]=p.y;positions[j+2]=p.z;
         positions[j+3]=p.x-.014;positions[j+4]=p.y+len;positions[j+5]=p.z-.007;
       }else{
@@ -189,7 +249,7 @@ function buildPrecipitation(scene,coarse){
     if(rain.visible)rainGeo.attributes.position.needsUpdate=true;
     else snowGeo.attributes.position.needsUpdate=true;
   }
-  return {update,dispose:()=>{scene.remove(rain,snow);rainGeo.dispose();snowGeo.dispose();rainMat.dispose();snowMat.dispose();dust.dispose();}};
+  return {update,setWorld,dispose:()=>{scene.remove(rain,snow);rainGeo.dispose();snowGeo.dispose();rainMat.dispose();snowMat.dispose();dust.dispose();}};
 }
 
 function makeElement(tag,cls,attrs={}) {
@@ -221,13 +281,15 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
   renderer.userData={...(renderer.userData||{}),fxQuality:'auto'};
   renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=exposure;
   const scene=new THREE.Scene();scene.background=new THREE.Color(0xaaa697);
-  const camera=new THREE.PerspectiveCamera(55,1,.035,45);camera.rotation.order='YXZ';scene.add(camera);
+  const camera=new THREE.PerspectiveCamera(50,1,.035,115);camera.rotation.order='YXZ';scene.add(camera);
   camera.position.set(...ORIGIN);camera.lookAt(...SUBJECT);
   const lights=makeLights(scene,renderer,coarse), {sun}=lights;
   const precipitation=buildPrecipitation(scene,coarse);
-  let envState={hour:15.5,weather:'clear',season:'winter',light:1},environmentKey='';
-  const environments=new Map();
-  let maxMSAA=0,ultraMSAA=0,floatRT=null,postMaterial=null,postScene=null,postCamera=null,postGeometry=null;
+  let envState={hour:15.5,weather:'clear',season:'winter',light:1,nightMode:'candle',nightFactor:0,lampOn:0,diffuse:1},environmentKey='';
+  const environments=new Map();let skySystem=null,interiorProbes=null,candle=null;
+  let solarDir=new THREE.Vector3(-.65,.55,.35),envKey='day',indoorZone='hall',outdoorActive=false;
+  let shadowFocus=new THREE.Vector3(Infinity,0,0),shadowZone='',shadowHalf=0;
+  let maxMSAA=0,highMSAA=0,ultraMSAA=0,supportedSamples=[0],floatRT=null,postMaterial=null,postScene=null,postCamera=null,postGeometry=null;
   if(gl.getExtension('EXT_color_buffer_float')){
     try{
       // Check a real framebuffer: the extension alone is not proof every attachment works.
@@ -238,8 +300,10 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
       {
         const a=Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER,gl.RGBA16F,gl.SAMPLES)||[]);
         const b=Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,gl.SAMPLES)||[]);
-        if(a.some(v=>v>=2)&&b.some(v=>v>=2))floatRT.samples=2;
-        ultraMSAA=a.some(v=>v>=4)&&b.some(v=>v>=4)&&!coarse?4:floatRT.samples;
+        const hardwareMax=Math.min(gl.getParameter(gl.MAX_SAMPLES)||0,Math.max(0,...a),Math.max(0,...b));
+        supportedSamples=[0,2,4,8].filter(n=>n<=hardwareMax);
+        maxMSAA=hardwareMax>=2?2:0;highMSAA=hardwareMax>=4?4:maxMSAA;ultraMSAA=hardwareMax>=8?8:highMSAA;
+        floatRT.samples=maxMSAA;
       }
       renderer.setRenderTarget(floatRT);
       if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE && floatRT.samples){
@@ -247,11 +311,11 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
         renderer.setRenderTarget(null);floatRT.dispose();floatRT.samples=0;renderer.setRenderTarget(floatRT);
       }
       if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('FBO');
-      maxMSAA=floatRT.samples;if(!maxMSAA)ultraMSAA=0;
+      maxMSAA=floatRT.samples;if(!maxMSAA){highMSAA=ultraMSAA=0;supportedSamples=[0];}
       renderer.setRenderTarget(null);
       postGeometry=new THREE.BufferGeometry();postGeometry.setAttribute('position',new THREE.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
       postMaterial=new THREE.ShaderMaterial({depthTest:false, depthWrite:false,toneMapped:false,
-        uniforms:{image:{value:floatRT.texture},eyeDepth:{value:floatRT.depthTexture},invProjection:{value:new THREE.Vector2(1,1)},contact:{value:1},contactSamples:{value:8},hdrBridge:{value:0},sceneExposure:{value:exposure}},
+        uniforms:{image:{value:floatRT.texture},eyeDepth:{value:floatRT.depthTexture},invProjection:{value:new THREE.Vector2(1,1)},clipRange:{value:new THREE.Vector2(camera.near,camera.far)},texelSize:{value:new THREE.Vector2(.001,.001)},aaStrength:{value:.75},contact:{value:1},contactSamples:{value:8},hdrBridge:{value:0},sceneExposure:{value:exposure}},
         vertexShader:fullscreenVertex,fragmentShader:displayFragment});
       postScene=new THREE.Scene();const tri=new THREE.Mesh(postGeometry,postMaterial);tri.frustumCulled=false;
       postScene.add(tri);postCamera=new THREE.Camera();
@@ -260,7 +324,7 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
 
 
   let running=false,disposed=false,enabled=true,immersive=false,lost=false,frameId=0,lastTime=0,lastPaint=0,awakeUntil=0;
-  let onFrame=null,dirty=true,quality='auto',autoScale=1,ratio=1,w=0,h=0,frames=0,shadowDue=0;
+  let onFrame=null,dirty=true,quality='auto',autoScale=1,renderScale=null,aaOption='auto',anisoLevel=1,ratio=1,w=0,h=0,frames=0,shadowDue=0;
   let hdrOpt='auto',hdrToken=0,bridge=null,bridgeReason='';
   let renderStats={drawCalls:0,triangles:0},obstacles=[],transition=null,pointed=null;
   let placementHandler=null;
@@ -268,18 +332,20 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
   // sub-step-interpolated eye and its independent look target.
   const body=camera.position.clone(),prevBody=body.clone(),vel=new THREE.Vector2();
   let yaw=camera.rotation.y,pitch=camera.rotation.x,acc=0,phase=0,bob=0,escape=null,path=[],lastTap=null;
-  let navArea={...roomBounds},groundHeight=()=>0,canWalk=null,customRoute=null;
-  const navOptions={lookSensitivity:1,walkSpeed:1.82,headBob:!reducedMotion.matches,moveZone:.43};
+  let navArea={...roomBounds},groundHeight=()=>0,canWalk=null,customRoute=null,worldSpec=null;
+  const worldNav=createWorldNavigation({bounds:roomBounds,bodyRadius:BODY});
+  let arrival=null,pathGoal=null,stallTimer=0,replans=0,navSettling=false,restState=null;
+  const navOptions={lookSensitivity:.78,walkSpeed:1.62,headBob:false,moveZone:.43,fov:50,instantStop:true};
   const pointers=new Map();let moveId=null,lookId=null;
   const syncBody=()=>{body.copy(camera.position);body.y-=bob;prevBody.copy(body);
-    yaw=camera.rotation.y;pitch=camera.rotation.x;vel.set(0,0);acc=0;bob=0;escape=null;path=[];};
+    yaw=camera.rotation.y;pitch=camera.rotation.x;vel.set(0,0);acc=0;bob=0;escape=null;path=[];arrival=null;pathGoal=null;stallTimer=0;navSettling=false;};
   const cancelTransition=()=>{if(transition){transition=null;syncBody();}};
 
   const held=new Set(),sticks=new THREE.Vector2(),ray=new THREE.Raycaster(),ndc=new THREE.Vector2();
   const observers=[],listen=(target,type,fn,opts)=>{target.addEventListener(type,fn,opts);observers.push(()=>target.removeEventListener(type,fn,opts));};
   const signal=(kind,value)=>onStatus?.({type:kind,value});
   const wake=(ms=1100,shadow=false)=>{dirty=true;awakeUntil=Math.max(awakeUntil,performance.now()+ms);
-    if(shadow){renderer.shadowMap.needsUpdate=true;shadowDue=performance.now()+480;}};
+    if(shadow){renderer.shadowMap.needsUpdate=true;sun.shadow.needsUpdate=true;if(candle?.getState().lit)candle.invalidate();shadowDue=performance.now()+480;}};
   const hover=makeElement('div','fx-object-hint',{'aria-hidden':'true'});hover.hidden=true;
   const nav=makeElement('div','fx-stick',{'aria-label':'触屏行走：按住并朝要走的方向拖动','role':'group'});
   const disc=makeElement('span','fx-stick-ring'), dot=makeElement('span','fx-stick-nub');
@@ -295,23 +361,96 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
   function getDiagnostics(){
     return {mode:bridge?.valid?'HDR extended':floatRT?'HDR → SDR':'SDR',HDRScene:!!floatRT,
       nativeHDR:!!bridge?.valid,hdrDisplay:hdrScreen.matches,webgpu:!!navigator.gpu,hdrReason:bridgeReason,
-      quality,recommendedQuality:getRecommendedQuality(),textureLimit,softwareGPU,environment:{...envState},immersive,nav:{position:body.toArray(),velocity:[vel.x,vel.y],look:[yaw,pitch],moving:vel.length()>.02,route:path.length,options:{...navOptions}},shadowResolution:sun.shadow.mapSize.x,msaa:floatRT?.samples||0,contactShading:!!postMaterial&&quality!=='low',pixelRatio:ratio,width:glCanvas.width,height:glCanvas.height,frames,
+      quality,recommendedQuality:getRecommendedQuality(),textureLimit,softwareGPU,sky:skySystem?.diagnostics(),candle:candle?.getState(),reflectionProbes:interiorProbes?.diagnostics(),zone:indoorZone,worldNavigation:worldNav.getDiagnostics(),environment:{...envState},immersive,rest:getRestState(),fov:camera.fov,nav:{position:body.toArray(),velocity:[vel.x,vel.y],look:[yaw,pitch],moving:vel.length()>.02,route:path.length,options:{...navOptions}},shadowResolution:sun.shadow.mapSize.x,msaa:floatRT?.samples||0,supportedMSAA:[...supportedSamples],spatialAA:postMaterial?.uniforms.aaStrength.value||0,renderScale:renderScale??(quality==='ultra'?1.16:1),physicalDPR:devicePixelRatio,anisotropy:anisoLevel,contactShading:!!floatRT&&!!postMaterial&&quality!=='low',pixelRatio:ratio,width:glCanvas.width,height:glCanvas.height,frames,
       ...renderStats,shadows:renderer.shadowMap.enabled,renderer:'WebGL2'};
   }
   function syncSize(){
     const rect=parent.getBoundingClientRect();
     const W=Math.max(1,Math.round(rect.width)),H=Math.max(1,Math.round(rect.height));
-    const cap=quality==='ultra'?(coarse?2.8:3):quality==='high'?2:quality==='low'?1:(coarse?1.55:1.65);
-    const pxBudget=quality==='ultra'?(coarse?5000000:8600000):quality==='high'?(coarse?4200000:4800000):quality==='low'?1000000:2300000;
-    const next=Math.min(devicePixelRatio||1,cap,Math.sqrt(pxBudget/(W*H)),textureLimit/W,textureLimit/H)*(quality==='auto'?autoScale:1);
-    const samples=quality==='low'?0:quality==='ultra'&&W*H*next*next<=5500000?ultraMSAA:maxMSAA;
+    const baseDpr=devicePixelRatio||1,superScale=renderScale??(quality==='ultra'?1.16:1);
+    const cap=quality==='ultra'?baseDpr*superScale:quality==='high'?baseDpr*(renderScale??1):quality==='low'?Math.min(1,baseDpr):Math.min(baseDpr,coarse?1.65:1.75);
+    const pxBudget=quality==='ultra'?(coarse?7200000:12000000):quality==='high'?(coarse?5500000:8200000):quality==='low'?1000000:2600000;
+    const next=Math.min(cap,Math.sqrt(pxBudget/(W*H)),textureLimit/W,textureLimit/H)*(quality==='auto'?autoScale:1);
+    const px=W*H*next*next;
+    let samples=quality==='low'?0:quality==='ultra'?ultraMSAA:quality==='high'?highMSAA:maxMSAA;
+    // On exceptionally large desktop surfaces keep the native pixel detail rather
+    // than multiplying a huge HDR framebuffer beyond a practical renderbuffer.
+    if(samples>4&&px>8000000)samples=highMSAA;
+    if(aaOption==='off'||aaOption==='spatial')samples=0;
+    else if(aaOption==='2x')samples=maxMSAA;
+    else if(aaOption==='4x')samples=highMSAA;
+    else if(aaOption==='8x')samples=ultraMSAA;
+    const strength=aaOption==='off'?0:aaOption==='spatial'?.90:samples>=8?.32:samples>=4?.54:samples>=2?.70:.88;
+    if(postMaterial)postMaterial.uniforms.aaStrength.value=strength;
     if(W===w&&H===h&&Math.abs(next-ratio)<.01){applySamples(samples);return;}
     w=W;h=H;ratio=next;renderer.setPixelRatio(next);renderer.setSize(w,h,false);
-    camera.aspect=w/h;camera.fov=camera.aspect<.82?62:55;camera.updateProjectionMatrix();
-    if(postMaterial){postMaterial.uniforms.invProjection.value.set(1/camera.projectionMatrix.elements[0],1/camera.projectionMatrix.elements[5]);}
-    floatRT?.setSize(glCanvas.width,glCanvas.height);applySamples(samples);
+    camera.aspect=w/h;camera.fov=navOptions.fov;camera.updateProjectionMatrix();
+    if(postMaterial){
+      postMaterial.uniforms.invProjection.value.set(1/camera.projectionMatrix.elements[0],1/camera.projectionMatrix.elements[5]);
+      postMaterial.uniforms.clipRange.value.set(camera.near,camera.far);
+      postMaterial.uniforms.texelSize.value.set(1/glCanvas.width,1/glCanvas.height);
+    }
+    floatRT?.setSize(glCanvas.width,glCanvas.height);testedSample=-1;applySamples(samples);
     if(bridge){bridge.canvas.width=glCanvas.width;bridge.canvas.height=glCanvas.height;}
     wake();
+  }
+  function zoneAt(x,z){
+    if(worldSpec&&typeof worldSpec.zoneAt==='function'){const id=worldSpec.zoneAt(x,z);if(id==='hall'||id==='bedroom'||id==='kitchen')return id;}
+    if(x>=-4.39&&x<=4.39&&z>=-3.19&&z<=3.19)return 'hall';
+    if(x>=4.41&&x<=9.39&&z>=-3.19&&z<=1.49)return 'bedroom';
+    if(x>=5.50&&x<=8.9&&z>=4.10&&z<=7.59)return 'kitchen';
+    return 'outdoors';
+  }
+  const zoneCenters={hall:[0,1.5,0],bedroom:[6.9,1.45,-.85],kitchen:[7.2,1.42,5.85]};
+  function updateShadowFocus(force=false){
+    const zone=zoneAt(camera.position.x,camera.position.z),out=zone==='outdoors';
+    const half=out?(quality==='ultra'?16.2:quality==='high'?13.5:11.2):zone==='hall'?7.0:6.0;
+    let aim;
+    if(out){const dir=new THREE.Vector3();camera.getWorldDirection(dir);aim=new THREE.Vector3(camera.position.x+dir.x*2.4,Math.max(.2,floorAt(camera.position.x,camera.position.z)+.5),camera.position.z+dir.z*2.4);}
+    else aim=new THREE.Vector3(...zoneCenters[zone]);
+    if(!force&&zone===shadowZone&&half===shadowHalf&&shadowFocus.distanceToSquared(aim)<.72*.72)return;
+    // Snap orthographic camera to shadow-map texel centres in sun space. Nearby
+    // static fine shadows don't shimmer when the traveller crosses outdoor tiles.
+    const right=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),solarDir).normalize();
+    const up=new THREE.Vector3().crossVectors(solarDir,right).normalize();
+    const texel=2*half/Math.max(512,sun.shadow.mapSize.x);
+    if(right.lengthSq()>.1&&up.lengthSq()>.1){
+      const r=aim.dot(right),u=aim.dot(up);aim.addScaledVector(right,Math.round(r/texel)*texel-r).addScaledVector(up,Math.round(u/texel)*texel-u);
+    }
+    shadowFocus.copy(aim);shadowZone=zone;shadowHalf=half;
+    sun.target.position.copy(aim);sun.position.copy(aim).addScaledVector(solarDir,35);
+    Object.assign(sun.shadow.camera,{left:-half,right:half,top:half,bottom:-half,near:.3,far:83});
+    sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=out?.009:.006;
+    sun.shadow.needsUpdate=true;renderer.shadowMap.needsUpdate=true;
+  }
+  function updateReflection(force=false){
+    const zone=zoneAt(camera.position.x,camera.position.z),isOutdoor=zone==='outdoors';
+    const changed=zone!==indoorZone||isOutdoor!==outdoorActive;
+    indoorZone=zone;outdoorActive=isOutdoor;
+    const baseline=environments.get(envKey)?.texture||null;
+    if(isOutdoor){
+      const real=skySystem?.getReflection();
+      scene.environment=real?.texture||baseline;
+      if(scene.environmentRotation)scene.environmentRotation.set(0,real?real.rotation:0,0);
+      scene.environmentIntensity=envState.nightFactor>.6?.26:(.44+.28*envState.light);
+      lights.sky.intensity=.43*envState.light*envState.diffuse;
+      lights.ceilingBounce.intensity=0;
+      interiorProbes?.cancel();
+    }else{
+      const cs=candle?.getState();
+      const bucket=envState.season+':'+envState.weather+':'+Math.round(envState.hour*1.5)+':'+zone+':'+quality+':'+envState.nightMode;
+      const dark=envState.nightFactor>.57&&envState.nightMode==='candle';
+      const baked=dark?null:interiorProbes?.lookup(bucket);
+      scene.environment=baked||baseline;
+      scene.environmentRotation?.set(0,0,0);
+      scene.environmentIntensity=dark?.095:baked?.41:envKey==='night'?.20:(.27+.22*envState.light);
+      lights.sky.intensity=.18*envState.light*envState.diffuse;
+      lights.ceilingBounce.intensity=.035*envState.light;
+      if((quality==='high'||quality==='ultra')&&!softwareGPU&&floatRT&&running&&frames>8&&vel.length()<.025&&!transition&&path.length===0&&!dark&&!cs?.held){
+        interiorProbes?.schedule({key:bucket,position:zoneCenters[zone],baseline,mainCamera:camera,quality});
+      }else if(transition||vel.length()>.08||path.length||dark||cs?.held)interiorProbes?.cancel();
+    }
+    if(changed||force)wake(500,true);
   }
   function setEnvironment(next={}){
     const hour=Number.isFinite(Number(next.hour))&&next.hour!==null&&next.hour!==undefined?clamp(Number(next.hour),0,24):envState.hour;
@@ -322,26 +461,34 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     const twilight=clamp((solar.up+.115)/.45,0,1);
     const diffuse={clear:1,cloudy:.76,rain:.55,snow:.83,fog:.63}[weather];
     const direct={clear:1,cloudy:.21,rain:.065,snow:.11,fog:.045}[weather];
-    const lamp=1-clamp((solar.up+.06)/.30,0,1),lampOn=lamp*lamp*(3-2*lamp);
-    envState={hour,weather,season,light:day,lampOn};
+    const lamp=1-clamp((solar.up+.06)/.30,0,1),nightFactor=lamp*lamp*(3-2*lamp);
+    const nightMode=['candle','lamps'].includes(next.nightMode)?next.nightMode:envState.nightMode;
+    const lampOn=nightMode==='lamps'?nightFactor:0;
+    envState={hour,weather,season,light:day,lampOn,nightFactor,nightMode,diffuse};
     // Interpolate physically meaningful light groups. The sun uses the actual westward
     // solar component; non-west-facing hours receive mostly soft window illumination.
-    const west=Math.max(.035,solar.west);
-    const dir=new THREE.Vector3(-west,Math.max(.10,solar.up),solar.south*.82).normalize();
-    sun.position.copy(sun.target.position).addScaledVector(dir,11);
+    solarDir.set(-solar.west,Math.max(.025,solar.up),solar.south).normalize();
+    const sunAltitude=Math.asin(clamp(solar.up,-1,1));
+    const sunAzimuth=Math.atan2(solarDir.z,solarDir.x);
     const warm=clamp((.48-solar.up)/.45,0,1);
     sun.color.set(0xfff5e9).lerp(new THREE.Color(0xffbc83),warm*.86);
-    sun.intensity=2.65*direct*day*clamp(west*2,0,1);
+    sun.intensity=2.90*direct*day*clamp((solar.up+.025)/.23,0,1);sun.castShadow=sun.intensity>.035&&quality!=='low';
     lights.sky.color.set(SEASON[season].temperature).lerp(new THREE.Color(0xd6dae8),weather==='clear'?.08:.52);
-    lights.sky.intensity=.77*day*diffuse;
+    lights.sky.intensity=.74*day*diffuse;
     lights.sky.groundColor.set(season==='summer'?0x85836e:season==='winter'?0x8f7866:0x8c8067);
     lights.wallBounce.color.set(0xffeee0).lerp(new THREE.Color(0xb9c9e0),weather==='clear'?.09:.64);
     lights.upperBounce.color.set(weather==='clear'?0xeaf2ff:0xd9e2ef);
-    lights.wallBounce.intensity=7.0*day*diffuse;lights.upperBounce.intensity=6.2*day*diffuse;
+    lights.wallBounce.intensity=2.7*day*diffuse;lights.upperBounce.intensity=2.5*day*diffuse;
+    lights.bedroomBounce.intensity=2.3*day*diffuse;lights.eastBounce.intensity=1.8*day*diffuse;
+    lights.kitchenBounce.intensity=1.7*day*diffuse;
     lights.ceilingBounce.intensity=.23*day*diffuse+.02;
-    lights.nightFill.intensity=.095*lampOn;
+    lights.nightFill.intensity=(nightMode==='lamps'?.034:.012)*nightFactor;
     lights.wallLampA.intensity=3.25*lampOn;lights.wallLampB.intensity=3.45*lampOn;
     lights.deskLamp.intensity=1.65*lampOn;lights.artLamp.intensity=.85*lampOn;
+    lights.readLamp.intensity=1.32*lampOn;
+    lights.moon.intensity=(weather==='clear'?.025:.007)*nightFactor;
+    const ma=.19+hour*.21,me=.54+.25*Math.sin(hour*.21);
+    lights.moon.position.set(Math.cos(ma)*Math.cos(me)*36,Math.sin(me)*36,Math.sin(ma)*Math.cos(me)*36);
     // Luminous surfaces are managed by the room/furniture modules; no artificial
     // bloom mask or full-screen tint is used for morning/evening.
     const skyColor=new THREE.Color(weather==='clear'?0xb7cbdc:weather==='snow'?0xd7dce0:weather==='fog'?0xb6c1c5:0x9eafbd);
@@ -350,13 +497,13 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     const nightColor=new THREE.Color(0x10192b);
     scene.background.copy(nightColor).lerp(duskColor,clamp((solar.up+.20)/.27,0,1));
     const fogColor=new THREE.Color().copy(scene.background);
-    const fogFar={clear:47,cloudy:31,rain:19,snow:23,fog:15.5}[weather];
-    const fogNear={clear:19,cloudy:16,rain:10.5,snow:10.2,fog:9.3}[weather];
+    const fogFar={clear:112,cloudy:64,rain:32,snow:38,fog:23.0}[weather];
+    const fogNear={clear:45,cloudy:27,rain:12.2,snow:14.2,fog:10.1}[weather];
     scene.fog=new THREE.Fog(fogColor,fogNear,fogFar);
     // Low-frequency irradiance is switched at a few meaningful weather/lighting
     // ranges. Prefilter once per range, then reuse; slider scrubbing doesn't rebuild
     // the expensive cube map every fraction of an hour.
-    const key=lampOn>.50?'night':weather!=='clear'?'cloudy':solar.up<.42?'dusk':'day';
+    const key=nightFactor>.50?'night':weather!=='clear'?'cloudy':solar.up<.42?'dusk':'day';envKey=key;
     if(floatRT&&environmentKey!==key){
       try{
         if(!environments.has(key))environments.set(key,chamberEnvironment(renderer,key));
@@ -364,10 +511,13 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
       }catch{/* Direct PBR light works if PMREM creation is unavailable. */}
     }
     scene.environmentIntensity=key==='night'?(.35+.14*day):(.32+.46*day*diffuse);
-    const exp=exposure*(.94+.23*lampOn+(weather==='rain'?.07:0));
+    skySystem?.setEnvironment({...envState,lampOn:nightFactor,sunAltitude,sunAzimuth});
+    candle?.setNight(nightFactor>.64);
+    updateShadowFocus(true);updateReflection(true);
+    const exp=exposure*(.94+.08*nightFactor+(weather==='rain'?.04:0));
     renderer.toneMappingExposure=exp;
     if(postMaterial)postMaterial.uniforms.sceneExposure.value=exp;
-    precipitation.update(0,envState,quality==='ultra'||quality==='high',quality!=='low');
+    precipitation.update(0,envState,quality==='ultra'||quality==='high',quality!=='low',camera.position);
     wake(1800,true);signal('environment',getDiagnostics());
     return {...envState};
   }
@@ -436,72 +586,106 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     }catch(e){if(scoped)b.device.popErrorScope().catch(()=>{});if(bridge===b)dropBridge(e.message,b);}
   }
   function setColliders(boxes){
-    obstacles=(Array.isArray(boxes)?boxes:boxes?.colliders||[]).filter(b=>b?.min&&b?.max);
+    obstacles=(Array.isArray(boxes)?boxes:boxes?.colliders||[]).filter(b=>b?.min&&b?.max);worldNav.setColliders(obstacles);candle?.setOccluders(obstacles);
   }
   function setWalkable(spec={}){
-    const b=spec.bounds||spec;navArea={...roomBounds};
+    worldSpec=spec;const b=spec.bounds||spec;navArea={...roomBounds};
     for(const k of Object.keys(roomBounds))if(Number.isFinite(b[k]))navArea[k]=b[k];
     if(navArea.minX>=navArea.maxX||navArea.minZ>=navArea.maxZ)navArea={...roomBounds};
     groundHeight=typeof spec.heightAt==='function'?spec.heightAt:()=>0;
     canWalk=typeof spec.canWalk==='function'?spec.canWalk:null;
     customRoute=typeof spec.route==='function'?spec.route:null;
-    path=[];escape=null;
+    worldNav.configure({...spec,bounds:navArea,bodyRadius:BODY,colliders:obstacles});
+    precipitation.setWorld(spec);
+    path=[];escape=null;arrival=null;pathGoal=null;
+    const span=Math.hypot(navArea.maxX-navArea.minX,navArea.maxZ-navArea.minZ);
+    camera.far=Math.max(80,Math.min(210,span*2.7));camera.updateProjectionMatrix();
+    if(postMaterial)postMaterial.uniforms.clipRange.value.set(camera.near,camera.far);
+    updateShadowFocus(true);wake(600,true);
   }
   function setNavigationOptions(opt={}){
     if(Number.isFinite(opt.lookSensitivity))navOptions.lookSensitivity=clamp(opt.lookSensitivity,.35,2.6);
     if(Number.isFinite(opt.walkSpeed))navOptions.walkSpeed=clamp(opt.walkSpeed,.7,3.6);
     if(Number.isFinite(opt.moveZone))navOptions.moveZone=clamp(opt.moveZone,.30,.60);
     if(typeof opt.headBob==='boolean')navOptions.headBob=opt.headBob;
+    if(typeof opt.instantStop==='boolean')navOptions.instantStop=opt.instantStop;
+    if(Number.isFinite(opt.fov))setFov(opt.fov);
+    if(opt.reducedMotion===true)navOptions.headBob=false;
     return {...navOptions};
   }
+  function setFov(value){
+    if(!Number.isFinite(value))return navOptions.fov;
+    navOptions.fov=clamp(value,40,65);camera.fov=navOptions.fov;camera.updateProjectionMatrix();
+    if(postMaterial)postMaterial.uniforms.invProjection.value.set(1/camera.projectionMatrix.elements[0],1/camera.projectionMatrix.elements[5]);
+    wake(350);return navOptions.fov;
+  }
+  function getRestState(){
+    if(!restState)return {resting:false,mode:null,type:null};
+    return {resting:true,mode:restState.mode,type:restState.mode,position:restState.position.toArray(),exitPosition:restState.exit.toArray(),arriving:!!transition};
+  }
+  function restSignal(){signal('rest',getRestState());}
+  function applyRest(rest){
+    restState=rest;path=[];arrival=null;pathGoal=null;vel.set(0,0);acc=0;bob=0;navSettling=false;
+    const ghost=new THREE.PerspectiveCamera();ghost.position.copy(rest.position);ghost.lookAt(rest.target);
+    if(reducedMotion.matches){transition=null;camera.position.copy(rest.position);camera.quaternion.copy(ghost.quaternion);syncBody();}
+    else transition={from:camera.position.clone(),to:rest.position.clone(),qa:camera.quaternion.clone(),qb:ghost.quaternion.clone(),elapsed:0,duration:.48};
+    restSignal();wake(750,true);return getRestState();
+  }
+  function enterRest(spec={}){
+    if(!spec.position)return {resting:false,mode:null};
+    const pos=vec(spec.position,body.toArray()),target=vec(spec.target??spec.lookAt,[pos.x,pos.y,pos.z-1]);
+    const mode=spec.mode==='lie'||spec.type==='lie'?'lie':'sit';
+    if(restState&&restState.mode===mode&&restState.position.distanceToSquared(pos)<.004)return exitRest();
+    let stand=null;const requested=spec.exitPosition??spec.stand;
+    if(Array.isArray(requested)){const sx=requested[0],sz=requested.length>=3?requested[2]:requested[1];const p=worldNav.sample(sx,sz);if(p.ok)stand=p;}
+    if(!stand)stand=worldNav.nearestWalkable(pos.x,pos.z,{maxDistance:2.0});
+    if(!stand){signal('navigation',{message:'此处没有安全的起身位置'});return getRestState();}
+    if(restState)exitRest(true);
+    const exit=VEC3(stand.x,stand.y+EYE,stand.z),exitTarget=vec(spec.exitTarget,[stand.x,stand.y+1.4,stand.z-1]);
+    const rest={mode,position:pos,target,exit,exitTarget};
+    const distance=Math.hypot(body.x-stand.x,body.z-stand.z);
+    if(distance>1.6){
+      const points=pathTo(stand.x,stand.z);
+      if(!points.length){signal('navigation',{message:'请先走近座椅或寝榻'});return getRestState();}
+      transition=null;path=points;pathGoal=[stand.x,stand.z];replans=0;stallTimer=0;arrival={rest};wake(700);return {resting:false,mode,approaching:true};
+    }
+    return applyRest(rest);
+  }
+  function exitRest(immediate=false){
+    if(!restState){if(arrival?.rest){path=[];arrival=null;pathGoal=null;}return getRestState();}
+    const r=restState;restState=null;arrival=null;path=[];pathGoal=null;vel.set(0,0);acc=0;bob=0;navSettling=false;
+    const p=worldNav.sample(r.exit.x,r.exit.z),safe=p.ok?p:worldNav.nearestWalkable(r.exit.x,r.exit.z,{maxDistance:1.5});
+    const to=safe?VEC3(safe.x,safe.y+EYE,safe.z):r.exit.clone();
+    const ghost=new THREE.PerspectiveCamera();ghost.position.copy(to);ghost.lookAt(r.exitTarget);
+    // Preserve the direction the viewer was facing if practical; standing up
+    // shouldn't unexpectedly spin the camera or advance the household day.
+    ghost.rotation.order='YXZ';ghost.rotation.y=camera.rotation.y;ghost.rotation.x=clamp(camera.rotation.x,-.62,.55);ghost.rotation.z=0;
+    if(immediate===true||reducedMotion.matches){transition=null;camera.position.copy(to);camera.quaternion.copy(ghost.quaternion);syncBody();}
+    else transition={from:camera.position.clone(),to,qa:camera.quaternion.clone(),qb:ghost.quaternion.clone(),elapsed:0,duration:.45};
+    restSignal();wake(700,true);return getRestState();
+  }
+  const VEC3=(x,y,z)=>new THREE.Vector3(x,y,z);
   const limitX=x=>clamp(x,navArea.minX,navArea.maxX),limitZ=z=>clamp(z,navArea.minZ,navArea.maxZ);
   const floorAt=(x,z)=>{const v=groundHeight(x,z);return Number.isFinite(v)?v:0;};
-  function blocked(x,z){
-    if(x<navArea.minX||x>navArea.maxX||z<navArea.minZ||z>navArea.maxZ)return true;
-    if(canWalk&&!canWalk(x,z,BODY))return true;
-    const floor=floorAt(x,z);
-    for(const b of obstacles){
-      if(b.max.y<floor+.09||b.min.y>floor+1.79)continue;
-      const nx=clamp(x,b.min.x,b.max.x),nz=clamp(z,b.min.z,b.max.z);
-      if((nx-x)**2+(nz-z)**2<BODY*BODY)return true;
-    }return false;
-  }
+  function blocked(x,z){return !worldNav.canOccupy(x,z);}
   setColliders(colliders);
   function findEscape(dx,dz){
-    for(let r=.055;r<2.1;r+=.055){
-      let p=null,score=-Infinity;
-      for(let i=0;i<24;i++){
-        const a=i*Math.PI/12,x=limitX(body.x+Math.cos(a)*r),z=limitZ(body.z+Math.sin(a)*r);
-        if(blocked(x,z))continue;
-        const k=(x-body.x)*dx+(z-body.z)*dz;
-        if(k>score){score=k;p=new THREE.Vector2(x,z);}
-      }
-      if(p)return p;
-    }return null;
+    const p=worldNav.nearestWalkable(body.x,body.z,{direction:[dx,dz],maxDistance:2.25});
+    return p?new THREE.Vector2(p.x,p.z):null;
   }
   function stepMotion(dx,dz,dt){
-    // A preset may put the eye above a tabletop. Begin stepping away continuously
-    // rather than teleporting out of the nearest collider.
     if(!escape&&(Math.abs(dx)+Math.abs(dz)>.001)&&blocked(body.x,body.z))escape=findEscape(dx,dz);
     if(escape){
       const vx=escape.x-body.x,vz=escape.y-body.z,left=Math.hypot(vx,vz);
-      if(left<.008||!blocked(body.x,body.z)){escape=null;return;}
-      const q=Math.min(1,dt*1.28/Math.max(.001,left));
-      body.x=limitX(body.x+vx*q);body.z=limitZ(body.z+vz*q);return;
+      if(left<.009||!blocked(body.x,body.z)){escape=null;return;}
+      const f=Math.min(1,1.30*dt/Math.max(.001,left));body.x=limitX(body.x+vx*f);body.z=limitZ(body.z+vz*f);return;
     }
-    const x=limitX(body.x+dx),z=limitZ(body.z+dz);
-    if(!blocked(x,z)){body.x=x;body.z=z;return;}
-    // Release the normal component and preserve tangential velocity: natural
-    // wall/furniture slides, including diagonal approaches and narrow corners.
-    if(Math.abs(dx)>=Math.abs(dz)){
-      if(!blocked(x,body.z))body.x=x;else vel.x=0;
-      if(!blocked(body.x,z))body.z=z;else vel.y=0;
-    }else{
-      if(!blocked(body.x,z))body.z=z;else vel.y=0;
-      if(!blocked(x,body.z))body.x=x;else vel.x=0;
-    }
+    const q=worldNav.sweep({x:body.x,z:body.z},dx,dz);
+    if(!Number.isFinite(q.x)||!Number.isFinite(q.z)){vel.set(0,0);return;}
+    body.x=q.x;body.z=q.z;if(q.hitX)vel.x=0;if(q.hitZ)vel.y=0;
   }
   function goTo(v,target,time=.72){
+    if(restState)exitRest(true);
     if(v&&!v.isVector3&&!Array.isArray(v)&&typeof v==='object'){
       time=v.duration??time;target=v.target??v.lookAt;v=v.position;
     }
@@ -510,17 +694,36 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     const destination=vec(target,SUBJECT);
     const ghost=new THREE.PerspectiveCamera();ghost.up.copy(camera.up);ghost.position.copy(to);ghost.lookAt(destination);
     const seconds=reducedMotion.matches?0:clamp(Number.isFinite(time)?time:.72,0,4);
-    vel.set(0,0);path=[];escape=null;acc=0;bob=0;
+    vel.set(0,0);path=[];escape=null;acc=0;bob=0;arrival=null;pathGoal=null;
+    if(seconds>0&&worldSpec&&Math.hypot(body.x-to.x,body.z-to.z)>2.0){
+      let targetPos=worldNav.sample(to.x,to.z);
+      if(!targetPos.ok)targetPos=worldNav.nearestWalkable(to.x,to.z,{maxDistance:1.45});
+      if(targetPos?.ok){
+        const points=pathTo(targetPos.x,targetPos.z);
+        if(points.length){
+          transition=null;path=points;pathGoal=[targetPos.x,targetPos.z];stallTimer=0;replans=0;
+          arrival={position:to.clone(),quaternion:ghost.quaternion.clone()};wake(1000);return;
+        }
+      }
+      // Don't cross unwalkable boundaries just because a preset requested a point.
+      signal('navigation',{message:'此处暂无可行走的通路'});wake();return;
+    }
     if(!seconds){camera.position.copy(to);camera.quaternion.copy(ghost.quaternion);transition=null;syncBody();}
     else transition={from:camera.position.clone(),to,qa:camera.quaternion.clone(),qb:ghost.quaternion.clone(),elapsed:0,duration:seconds};
     wake(seconds*1000+300);
   }
   function hideStick(){sticks.set(0,0);dot.style.transform='';nav.removeAttribute('data-active');nav.style.left='';nav.style.top='';nav.style.bottom='';nav.style.transform='';}
   function clearInputs(){
-    held.clear();pointers.clear();moveId=lookId=null;hideStick();vel.set(0,0);path=[];escape=null;lastTap=null;acc=0;
+    held.clear();pointers.clear();moveId=lookId=null;hideStick();vel.set(0,0);path=[];escape=null;lastTap=null;acc=0;arrival=null;pathGoal=null;stallTimer=0;
     if(!transition)syncBody();
   }
   function setInputEnabled(value){enabled=!!value;clearInputs();nav.hidden=!enabled;hover.hidden=true;wake(600,true);}
+  function setCookingState(snapshot={}){
+    const state=snapshot.session||snapshot;
+    const heat=Number.isFinite(state.heat)?clamp(state.heat,0,1):0;
+    lights.stoveLamp.intensity=['heat','ready'].includes(state.phase)?heat*.9:0;
+    wake(900);
+  }
   function setImmersive(value){
     immersive=!!value;hover.hidden=true;parent.classList.toggle('fx-immersive',immersive);
     glCanvas.classList.remove('fx-can-pick');clearInputs();
@@ -547,65 +750,39 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     }
     return null;
   }
-  function directPath(fromX,fromZ,toX,toZ){
-    const n=Math.max(1,Math.ceil(Math.hypot(toX-fromX,toZ-fromZ)/.09));
-    for(let i=1;i<=n;i++)if(blocked(fromX+(toX-fromX)*i/n,fromZ+(toZ-fromZ)*i/n))return false;
-    return true;
-  }
-  // Small indoor navigation grid, original implementation. Paths use the same
-  // body collider and can't cross a narrow diagonal gap even if a ray can see it.
   function pathTo(x,z){
     if(customRoute){const way=customRoute(body.x,body.z,x,z);return Array.isArray(way)?way.map(p=>new THREE.Vector2(...p)):[];}
-    x=limitX(x);z=limitZ(z);
-    if(blocked(x,z))return [];
-    if(directPath(body.x,body.z,x,z))return [new THREE.Vector2(x,z)];
-    const unit=.245,nx=Math.ceil((navArea.maxX-navArea.minX)/unit),nz=Math.ceil((navArea.maxZ-navArea.minZ)/unit);
-    if(nx*nz>8000)return [];
-    const at=i=>[limitX(navArea.minX+(i%nx+.5)*unit),limitZ(navArea.minZ+(Math.floor(i/nx)+.5)*unit)];
-    const idx=(a,b)=>clamp(Math.floor((a-navArea.minX)/unit),0,nx-1)+nx*clamp(Math.floor((b-navArea.minZ)/unit),0,nz-1);
-    let start=idx(body.x,body.z),end=idx(x,z);
-    if(blocked(...at(start)))return [];
-    const dist=(i,j)=>Math.hypot((i%nx)-(j%nx),Math.floor(i/nx)-Math.floor(j/nx));
-    const g=new Float32Array(nx*nz).fill(Infinity),parent=new Int32Array(nx*nz).fill(-1),closed=new Uint8Array(nx*nz);
-    const open=[start];g[start]=0;let best=start;
-    while(open.length){
-      let k=0,v=Infinity;
-      for(let n=0;n<open.length;n++){const h=g[open[n]]+dist(open[n],end);if(h<v){v=h;k=n;}}
-      const q=open.splice(k,1)[0];if(closed[q])continue;closed[q]=1;
-      if(dist(q,end)<dist(best,end))best=q;if(q===end)break;
-      const a=q%nx,b=Math.floor(q/nx),p=at(q);
-      for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){
-        if(!dx&&!dz||a+dx<0||a+dx>=nx||b+dz<0||b+dz>=nz)continue;
-        const n=(a+dx)+nx*(b+dz),point=at(n);
-        if(closed[n]||!directPath(...p,...point))continue;
-        const val=g[q]+Math.hypot(dx,dz);if(val<g[n]){g[n]=val;parent[n]=q;open.push(n);}
-      }
-    }
-    if(best!==end||parent[best]<0)return [];
-    const trail=[];for(let i=end;i!==start&&i>=0;i=parent[i])trail.unshift(at(i));trail.push([x,z]);
-    let origin=[body.x,body.z],result=[];
-    for(let i=0;i<trail.length;){
-      let j=trail.length-1;while(j>i&&!directPath(...origin,...trail[j]))j--;
-      if(!directPath(...origin,...trail[j]))return [];
-      origin=trail[j];result.push(new THREE.Vector2(...origin));i=j+1;
-    }
-    return result;
+    return worldNav.route(body.x,body.z,x,z).map(p=>new THREE.Vector2(p[0],p[1]));
+  }
+  function walkTo(x,z){
+    cancelTransition();const points=pathTo(x,z);if(!points.length)return false;
+    path=points;pathGoal=[x,z];arrival=null;stallTimer=0;replans=0;wake(1800);return true;
   }
   function groundTap(x,y){
     const r=glCanvas.getBoundingClientRect();
-    camera.updateMatrixWorld(true);ndc.set((x-r.left)/r.width*2-1,-(y-r.top)/r.height*2+1);ray.setFromCamera(ndc,camera);ray.near=.02;ray.far=45;
+    camera.updateMatrixWorld(true);ndc.set((x-r.left)/r.width*2-1,-(y-r.top)/r.height*2+1);ray.setFromCamera(ndc,camera);ray.near=.02;ray.far=camera.far;
     pickables.length=0;scene.traverseVisible(o=>{if(o.isMesh&&!o.userData.ignorePick&&!o.userData.pickThrough)pickables.push(o)});
     const h=ray.intersectObjects(pickables,false).find(hit=>!(hit.object.material?.transparent&&hit.object.material?.opacity<.7));
     if(!h||Math.abs(h.point.y-floorAt(h.point.x,h.point.z))>.10)return false;
-    cancelTransition();const route=pathTo(h.point.x,h.point.z);
-    if(!route.length)return false;path=route;wake(1800);return true;
+    return walkTo(h.point.x,h.point.z);
   }
   function setPlacementHandler(handler){placementHandler=typeof handler==='function'?handler:null;}
-  function select(x,y,center=false,allowRoute=true){
+  function select(x,y,center=false,allowRoute=true,heldTime=0){
     if(!enabled)return;
     if(placementHandler?.(x,y,{center})===true){lastTap=null;wake(900,true);return;}
+    if(candle?.getState().placing){
+      if(!candle.placeFromRay(x,y))signal('candle',{...candle.getState(),message:'请选择近处平稳的桌面或地面'});
+      lastTap=null;wake(700,true);return;
+    }
     const h=pickAt(x,y);
-    if(h){lastTap=null;if(!immersive||h.meta.type==='book'||h.meta.type==='tea'){(onInteract||onPick)?.(h.meta,h.object,h.hit);wake(900,true);}return;}
+    if(!h&&candle?.tryPlaceFurniture(x,y)){lastTap=null;wake(700,true);return;}
+    if(h){lastTap=null;
+      if(h.meta.type==='candle'){
+        if(!candle.interact(heldTime>550))signal('candle',{...candle.getState(),message:'走近烛台再拿起'});
+        wake(700,true);return;
+      }
+      if(!immersive||h.meta.type==='book'||h.meta.type==='tea'||h.meta.type==='rest'||(h.meta.type==='life'&&(h.meta.restPose||['sleep','sit-private','sit-hall','sit-daybed'].includes(h.meta.id)))){(onInteract||onPick)?.(h.meta,h.object,h.hit);wake(900,true);}return;
+    }
     if(center||!allowRoute)return;
     const now=performance.now();
     if(lastTap&&now-lastTap.time<530&&Math.hypot(lastTap.x-x,lastTap.y-y)<28){
@@ -631,11 +808,12 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     wake();
   }
   function lookBy(dx,dy,mouse){
+    if(transition&&restState)return;
     cancelTransition();
-    const r=glCanvas.getBoundingClientRect(),scale=mouse?.0034:3.45/Math.max(300,Math.min(r.width,r.height));
-    const boost=mouse?1:1+Math.min(.52,Math.hypot(dx,dy)/180);
-    yaw-=dx*scale*boost*navOptions.lookSensitivity;
-    pitch=clamp(pitch-dy*scale*boost*navOptions.lookSensitivity*(mouse?1:.85),-1.32,1.32);
+    const r=glCanvas.getBoundingClientRect(),scale=mouse?.0029:2.8/Math.max(300,Math.min(r.width,r.height));
+    yaw-=dx*scale*navOptions.lookSensitivity;
+    pitch=clamp(pitch-dy*scale*navOptions.lookSensitivity*(mouse?1:.86),-1.39,1.39);
+    camera.rotation.set(pitch,yaw,0,'YXZ');
     hover.hidden=true;wake();
   }
   listen(glCanvas,'pointerdown',e=>{
@@ -645,7 +823,7 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     const left=!mouse&&(e.clientX-r.left)/r.width<navOptions.moveZone;
     let role=left&&moveId===null?'move':lookId===null?'look':null;
     if(!role)return;
-    const p={id:e.pointerId,role,mouse,x:e.clientX,y:e.clientY,cx:e.clientX,cy:e.clientY,sx:e.clientX,sy:e.clientY,drag:false,tap:true,b:e.button};
+    const p={id:e.pointerId,role,mouse,x:e.clientX,y:e.clientY,cx:e.clientX,cy:e.clientY,sx:e.clientX,sy:e.clientY,drag:false,tap:true,b:e.button,started:performance.now()};
     if(pointers.size){p.tap=false;for(const q of pointers.values())q.tap=false;}
     pointers.set(e.pointerId,p);
     if(role==='move')moveId=e.pointerId;else lookId=e.pointerId;
@@ -657,7 +835,9 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     const p=pointers.get(e.pointerId);if(!p){hoverAtPoint(e);return;}
     const dx=e.clientX-p.x,dy=e.clientY-p.y;
     if(!p.drag&&Math.hypot(e.clientX-p.sx,e.clientY-p.sy)>(p.mouse?3:6)){
-      p.drag=true;p.tap=false;cancelTransition();if(p.role==='move'){path=[];escape=null;}
+      p.drag=true;p.tap=false;
+      if(p.role==='move'){if(restState)exitRest();else cancelTransition();path=[];escape=null;arrival=null;pathGoal=null;}
+      else if(!restState)cancelTransition();
     }
     if(p.drag){
       if(p.role==='move')updateStick(p,e.clientX,e.clientY);
@@ -667,9 +847,9 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
   });
   function endPointer(e,cancel){
     const p=pointers.get(e.pointerId);if(!p)return;pointers.delete(e.pointerId);
-    if(moveId===e.pointerId){moveId=null;hideStick();}
+    if(moveId===e.pointerId){moveId=null;hideStick();if(navOptions.instantStop&&!['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown'].some(c=>held.has(c))&&!path.length){vel.set(0,0);prevBody.copy(body);}}
     if(lookId===e.pointerId)lookId=null;
-    if(!cancel&&!p.drag&&p.tap&&p.b===0)select(e.clientX,e.clientY);
+    if(!cancel&&!p.drag&&p.tap&&p.b===0)select(e.clientX,e.clientY,false,true,performance.now()-p.started);
     wake(400);
   }
   listen(glCanvas,'pointerup',e=>endPointer(e,false));
@@ -678,40 +858,67 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
   // may be coalesced. Empty touch lists make the operation unambiguously over;
   // clear residual thumb state while allowing the walking body to brake smoothly.
   const releaseTouches=e=>{if(e.touches?.length)return;for(const [id,p] of pointers)if(!p.mouse)pointers.delete(id);
-    moveId=null;if(!pointers.has(lookId))lookId=null;hideStick();wake(550);};
+    moveId=null;if(!pointers.has(lookId))lookId=null;hideStick();if(navOptions.instantStop&&!['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown'].some(c=>held.has(c))&&!path.length){vel.set(0,0);prevBody.copy(body);}wake(550);};
   listen(window,'touchend',releaseTouches,{capture:false,passive:true});
   listen(window,'touchcancel',releaseTouches,{capture:false,passive:true});
   listen(glCanvas,'pointerleave',()=>{hover.hidden=true;pointed=null;});
   listen(glCanvas,'contextmenu',e=>e.preventDefault());
-  const keys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyE','ShiftLeft','ShiftRight']);
+  const keys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyE','KeyC','KeyL','KeyX','ShiftLeft','ShiftRight']);
   listen(window,'keydown',e=>{
     if(!enabled||e.metaKey||e.ctrlKey||e.altKey||isTextFocus(e)||!keys.has(e.code))return;
     e.preventDefault();
+    if(e.code==='KeyC'||e.code==='KeyL'){if(!e.repeat&&candle?.canReach())candle.toggle();return;}
+    if(e.code==='KeyX'){if(!e.repeat&&candle){candle.getState().held?candle.centerPlace():candle.pick();}return;}
     if(e.code==='KeyE'){if(!e.repeat){const r=glCanvas.getBoundingClientRect();select(r.left+r.width/2,r.top+r.height/2,true,false);}return;}
-    held.add(e.code);cancelTransition();path=[];wake();
+    held.add(e.code);if(restState&&['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown'].includes(e.code))exitRest();else if(!restState)cancelTransition();path=[];arrival=null;pathGoal=null;wake();
   });
-  listen(window,'keyup',e=>{if(held.delete(e.code))wake(450);});
+  listen(window,'keyup',e=>{if(held.delete(e.code)){if(navOptions.instantStop&&!['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown'].some(c=>held.has(c))&&sticks.lengthSq()<.00001&&!path.length){vel.set(0,0);prevBody.copy(body);}wake(450);}});
   listen(window,'blur',()=>clearInputs());
   listen(document,'visibilitychange',()=>{lastTime=lastPaint=0;clearInputs();if(!document.hidden)wake();});
   listen(parent,'pointerdown',()=>wake(950,true),{capture:true,passive:true});
   listen(glCanvas,'webglcontextlost',e=>{e.preventDefault();lost=true;signal('context','lost');});
   listen(glCanvas,'webglcontextrestored',()=>{lost=false;renderer.shadowMap.needsUpdate=true;wake(1800);signal('context','restored');});
   listen(hdrScreen,'change',()=>setupHDR());
-  let testedSample=-1;
+  let testedSample=-1,actualSampleKey='';
   function applySamples(requested){
-    if(!floatRT||floatRT.samples===requested&&testedSample===requested)return;
-    testedSample=requested;floatRT.dispose();floatRT.samples=requested;
-    renderer.setRenderTarget(floatRT);
-    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE){
-      renderer.setRenderTarget(null);floatRT.dispose();floatRT.samples=requested===ultraMSAA?maxMSAA:0;
-      renderer.setRenderTarget(floatRT);
-      if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE){
-        renderer.setRenderTarget(null);floatRT.dispose();floatRT.samples=0;
-      }
-      if(requested===ultraMSAA)ultraMSAA=floatRT.samples;
-      if(requested===maxMSAA)maxMSAA=floatRT.samples;
+    if(!floatRT)return;
+    const key=glCanvas.width+'x'+glCanvas.height+':'+requested;
+    if(actualSampleKey===key&&testedSample===requested)return;
+    testedSample=requested;actualSampleKey=key;
+    const options=supportedSamples.filter(n=>n<=requested).sort((a,b)=>b-a);if(!options.includes(0))options.push(0);
+    let found=false;
+    for(const n of options){
+      renderer.setRenderTarget(null);floatRT.dispose();floatRT.samples=n;renderer.setRenderTarget(floatRT);
+      if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE){found=true;break;}
     }
     renderer.setRenderTarget(null);
+    if(!found){
+      // Actual incomplete framebuffer, not a hypothetical device limit.
+      floatRT.dispose();floatRT=null;if(bridge)dropBridge('浮点离屏目标不可用，兼容输出');
+    }
+  }
+  function textureFidelity(){
+    const max=renderer.capabilities.getMaxAnisotropy?.()||1;
+    anisoLevel=Math.max(1,Math.min(max,quality==='ultra'?16:quality==='high'?12:quality==='low'?2:8));
+    const seen=new Set();
+    scene.traverse(o=>{
+      if(!o.isMesh||!o.material)return;
+      const list=Array.isArray(o.material)?o.material:[o.material];
+      for(const m of list)for(const p of ['map','normalMap','bumpMap','roughnessMap','metalnessMap','aoMap','displacementMap']){
+        const t=m[p];if(!t?.isTexture||t.isDataTexture||t.isRenderTargetTexture||seen.has(t))continue;
+        seen.add(t);if(!t.generateMipmaps||!t.image)continue;
+        if(t.anisotropy!==anisoLevel){t.anisotropy=anisoLevel;t.needsUpdate=true;}
+      }
+    });
+    return anisoLevel;
+  }
+  function setRenderScale(v){
+    renderScale=v===null||v==='auto'||v===undefined?null:clamp(Number(v)||1,.75,1.45);
+    syncSize();wake();return ratio;
+  }
+  function setAntialiasing(v='auto'){
+    aaOption=['auto','off','spatial','2x','4x','8x'].includes(v)?v:'auto';
+    syncSize();wake();return floatRT?.samples||0;
   }
   function setQuality(v){if(!['auto','high','ultra','low'].includes(v))return;
     quality=v;
@@ -722,9 +929,9 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     renderer.userData.fxQuality=v;
     const size=v==='ultra'?(coarse?3072:4096):v==='high'?2048:v==='low'?512:(coarse?1024:1536);
     if(sun.shadow.mapSize.x!==size){sun.shadow.map?.dispose();sun.shadow.map=null;sun.shadow.mapSize.set(Math.min(size,textureLimit),Math.min(size,textureLimit));}
-    autoScale=1;renderer.shadowMap.enabled=v!=='low';renderer.shadowMap.needsUpdate=true;syncSize();wake();signal('quality',getDiagnostics());
+    autoScale=1;textureFidelity();renderer.shadowMap.enabled=v!=='low'||!!candle?.getState().lit;sun.castShadow=sun.intensity>.035&&v!=='low';sun.shadow.needsUpdate=true;candle?.setQuality(v,coarse);renderer.shadowMap.needsUpdate=true;syncSize();updateShadowFocus(true);updateReflection(true);wake();signal('quality',getDiagnostics());
   }
-  let slow=0,fast=0;
+  let slow=0,fast=0,dynamicShadowT=0;
   function loop(t){
     if(!running||disposed)return;frameId=requestAnimationFrame(loop);
     if(document.hidden||lost){lastTime=0;return;}
@@ -748,29 +955,52 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
         side+=a;forward-=b;yaw-=cx*dt*2*navOptions.lookSensitivity;pitch=clamp(pitch-cy*dt*1.45*navOptions.lookSensitivity,-1.32,1.32);
       }
       const manual=Math.hypot(side,forward)>.003;
-      if(manual)path=[];
+      if(restState){
+        if(manual)exitRest();
+        else camera.rotation.set(pitch,yaw,0,'YXZ');
+        if(manual||turn!==0||pad)wake(270);
+      }else{
+      if(manual){path=[];arrival=null;pathGoal=null;stallTimer=0;}
       const input=Math.max(1,Math.hypot(side,forward)),speed=navOptions.walkSpeed*(held.has('ShiftLeft')||held.has('ShiftRight')?1.26:1);
       const eyeYaw=camera.rotation.y;
       let tx=(side*Math.cos(eyeYaw)-forward*Math.sin(eyeYaw))*speed/input;
       let tz=(-side*Math.sin(eyeYaw)-forward*Math.cos(eyeYaw))*speed/input;
       if(path.length){
         let p=path[0],dx=p.x-body.x,dz=p.y-body.z,d=Math.hypot(dx,dz);
-        if(d<.085){path.shift();p=path[0];if(p){dx=p.x-body.x;dz=p.y-body.z;d=Math.hypot(dx,dz);}}
+        if(d<.080){path.shift();p=path[0];if(p){dx=p.x-body.x;dz=p.y-body.z;d=Math.hypot(dx,dz);}
+          else if(arrival){
+            const a=arrival;arrival=null;pathGoal=null;vel.set(0,0);
+            if(a.rest)applyRest(a.rest);
+            else transition={from:camera.position.clone(),to:a.position,qa:camera.quaternion.clone(),qb:a.quaternion,elapsed:0,duration:.48};
+          }else pathGoal=null;
+        }
         if(p){const v=navOptions.walkSpeed*clamp(d/(path.length===1?.42:.24),.18,1);tx=dx/Math.max(d,.001)*v;tz=dz/Math.max(d,.001)*v;}
       }
-      const moving0=manual||path.length>0||vel.lengthSq()>.0001||escape;
+      const settling=vel.lengthSq()>.0001||Math.abs(body.y-(floorAt(body.x,body.z)+EYE))>.004&&navSettling;
+      const moving0=manual||path.length>0||settling||escape;
       if(moving0||Math.abs(bob)>.001)acc=Math.min(.24,acc+dt);else{acc=0;prevBody.copy(body);}
       while(acc>=STEP){
         prevBody.copy(body);
         const moving=manual||path.length>0;
-        const response=moving?11.5:17.5;
+        if(moving)navSettling=true;
+        const response=moving?12.0:30.0;
         vel.x=damp(vel.x,tx,response,STEP);vel.y=damp(vel.y,tz,response,STEP);
         if(!moving&&vel.lengthSq()<.00004)vel.set(0,0);
-        if(moving||vel.lengthSq()>.00004||escape){
+        if(moving||vel.lengthSq()>.00004||escape||navSettling){
           const beforeX=body.x,beforeZ=body.z;
           stepMotion(vel.x*STEP,vel.y*STEP,STEP);
           const traveled=Math.hypot(body.x-beforeX,body.z-beforeZ);
-          body.y=damp(body.y,floorAt(body.x,body.z)+EYE,5.8,STEP);
+          const foot=floorAt(body.x,body.z),wantY=foot+EYE;
+          body.y=damp(body.y,wantY,10.4,STEP);
+          body.y=clamp(body.y,foot+1.22,foot+1.85);if(!moving&&Math.abs(wantY-body.y)<.005)navSettling=false;
+          if(path.length){
+            stallTimer=traveled<.0004?stallTimer+STEP:Math.max(0,stallTimer-STEP*2);
+            if(stallTimer>.65&&pathGoal){
+              const replacement=replans++<2?pathTo(...pathGoal):[];
+              if(replacement.length)path=replacement;else{path=[];arrival=null;pathGoal=null;signal('navigation',{message:'前方被挡住了'});}
+              stallTimer=0;
+            }
+          }
           phase+=traveled*6.4;
           const amplitude=navOptions.headBob&&!reducedMotion.matches?Math.min(.008,vel.length()*.0045)*Math.min(1,traveled/.01):0;
           bob=damp(bob,Math.sin(phase)*amplitude,11,STEP);
@@ -778,25 +1008,29 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
         acc-=STEP;
       }
       camera.position.copy(prevBody).lerp(body,clamp(acc/STEP,0,1));camera.position.y+=bob;
-      const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-      camera.rotation.y+=wrap(yaw-camera.rotation.y)*(1-Math.exp(-24*dt));
-      camera.rotation.x=damp(camera.rotation.x,pitch,22,dt);camera.rotation.z=0;
-      const looking=Math.abs(wrap(yaw-camera.rotation.y))>.00035||Math.abs(pitch-camera.rotation.x)>.00035||turn!==0;
+      const looking=turn!==0||Math.abs(yaw-camera.rotation.y)>.00001||Math.abs(pitch-camera.rotation.x)>.00001;
+      camera.rotation.set(pitch,yaw,0,'YXZ');
       if(moving0||looking||Math.abs(bob)>.001)wake(270);
+      }
     }
     const active=t<awakeUntil,interval=active?0:enabled?(envState.weather==='rain'||envState.weather==='snow'?1000/24:1000/16):1000/6;
     if(!dirty&&t-lastPaint<interval)return;
-    if(shadowDue&&t>shadowDue){renderer.shadowMap.needsUpdate=true;shadowDue=0;}
+    if(shadowDue&&t>shadowDue){renderer.shadowMap.needsUpdate=true;sun.shadow.needsUpdate=true;shadowDue=0;}
     const frameDt=clamp((t-lastPaint||16)/1000,0,.175);lastPaint=t;dirty=false;
     onFrame?.(frameDt,camera);
-    precipitation.update(frameDt,envState,quality==='ultra'||quality==='high',quality!=='low');
+    candle?.update(frameDt);skySystem?.update(frameDt);
+    precipitation.update(frameDt,envState,quality==='ultra'||quality==='high',quality!=='low',camera.position);
+    updateShadowFocus();updateReflection();
+    if(outdoorActive&&sun.castShadow&&!softwareGPU&&(quality==='high'||quality==='ultra')&&t-dynamicShadowT>260){
+      dynamicShadowT=t;sun.shadow.needsUpdate=true;renderer.shadowMap.needsUpdate=true;
+    }
     if(floatRT&&postScene){
       renderer.setRenderTarget(floatRT);renderer.render(scene,camera);
       renderStats={drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles};
       renderer.setRenderTarget(null);postMaterial.uniforms.hdrBridge.value=bridge?1:0;renderer.render(postScene,postCamera);
       if(bridge)presentHDR();
     }else{renderer.render(scene,camera);renderStats={drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles};}
-    frames++;
+    frames++;if(frames===81)textureFidelity();
     if(quality==='auto'&&active&&frames>36&&elapsed<.28){
       // Hysteresis: never oscillate rapidly and don't score idle throttling.
       if(elapsed>.035){slow++;fast=0;}else if(elapsed<.020){fast++;slow=Math.max(0,slow-1);}
@@ -805,20 +1039,37 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     }
   }
   const resizeObserver=new ResizeObserver(syncSize);resizeObserver.observe(parent);
+  candle=createCandle(scene,camera,renderer,{
+    canGround:(x,z,y)=>Number.isFinite(worldNav.heightAt(x,z)),
+    heightAt:(x,z)=>worldNav.heightAt(x,z),onChange:state=>{renderer.shadowMap.enabled=quality!=='low'||state.lit;signal('candle',state);wake(500,true);}
+  });
+  candle.setQuality(quality,coarse);candle.setOccluders(obstacles);
+  skySystem=createSkyEnvironment(renderer,scene,{enableProbes:!!floatRT,onReady:()=>{updateReflection(true);wake(900,true);}});
+  if(floatRT)interiorProbes=createInteriorProbes(renderer,scene,{onReady:()=>wake(900)});
   syncSize();setEnvironment(envState);
   function start(callback){
     if(typeof callback==='function')onFrame=callback;
-    if(running||disposed)return;running=true;lastTime=lastPaint=0;wake(2000,true);frameId=requestAnimationFrame(loop);setupHDR();
+    if(running||disposed)return;running=true;textureFidelity();lastTime=lastPaint=0;wake(2000,true);frameId=requestAnimationFrame(loop);setupHDR();
   }
   function stop(){running=false;cancelAnimationFrame(frameId);clearInputs();}
   function setHDR(v='auto'){hdrOpt=v==='off'?'off':'auto';return setupHDR();}
   function dispose(){
     if(disposed)return;disposed=true;++hdrToken;stop();observers.forEach(fn=>fn());resizeObserver.disconnect();
-    if(bridge)dropBridge('',bridge);precipitation.dispose();for(const env of environments.values())env.dispose();environments.clear();floatRT?.dispose();postGeometry?.dispose();postMaterial?.dispose();
+    if(bridge)dropBridge('',bridge);skySystem?.dispose();interiorProbes?.dispose();candle?.dispose();precipitation.dispose();for(const env of environments.values())env.dispose();environments.clear();floatRT?.dispose();postGeometry?.dispose();postMaterial?.dispose();
     sun.shadow.map?.dispose();renderer.dispose();glCanvas.remove();nav.remove();hover.remove();parent.classList.remove('fx-engine');
   }
+  const getCandle=()=>{const s=candle.getState();return {...s,carried:s.held};};
+  function setCandle(next={}){
+    if(typeof next.carried==='boolean'||typeof next.held==='boolean'){
+      const held=next.carried??next.held;
+      if(held)candle.pick();else if(candle.getState().held){if(next.position)candle.placeAt(next.position);else candle.centerPlace();}
+    }
+    if(typeof next.lit==='boolean'&&candle.canReach())candle.setLit(next.lit);
+    if(next.placing===true)candle.beginPlacement();else if(next.placing===false)candle.cancelPlacement();
+    return getCandle();
+  }
   return {scene,camera,renderer,start,stop,dispose,goTo,resetView:()=>goTo(ORIGIN,SUBJECT,.8),setQuality,setHDR,
-    setInputEnabled,setImmersive,setEnvironment,getEnvironment:()=>({...envState}),setColliders,setWalkable,
+    candle,getCandle,setCandle,enterRest,setRestPose:enterRest,exitRest,standUp:exitRest,getRestState,setFov,getFov:()=>navOptions.fov,setRenderScale,setAntialiasing,refreshTextureFidelity:textureFidelity,setNightMode:mode=>setEnvironment({nightMode:mode}),setInputEnabled,setImmersive,setEnvironment,setCookingState,getEnvironment:()=>({...envState}),setColliders,setWalkable,walkTo,setDynamicColliders:boxes=>worldNav.setDynamicColliders(boxes),
     setNavigationOptions,getNavigationOptions:()=>({...navOptions}),setPlacementHandler,getRecommendedQuality,getDiagnostics,getCapabilities:getDiagnostics,
     invalidate:(shadow=false)=>wake(1000,shadow),getInputEnabled:()=>enabled};
 }

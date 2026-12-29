@@ -105,6 +105,7 @@ export function createPlacement({scene,engine,books,tea,arts,notify=()=>{},onIns
  function canFit(s,x,z,yaw,w,d,h){
   const a=rect(x,z,w,d,yaw);if(s.clearance&&h>s.clearance)return '上方空间不足';
   if(!corners(a).every(([x,z])=>inside(s,x,z,.007)))return '边缘太窄，放下会悬空';
+  for(const local of s.occupied||[]){const [lx,lz]=local.offset||[0,0],[wx,wz]=worldLocal(lx,lz,s.x,s.z,s.yaw),w=local.width||2*local.radius||0,d=local.depth||2*local.radius||0;if(w>0&&d>0&&overlap(a,rect(wx,wz,w,d,s.yaw)))return '这里已有器物'}
   if(staticBlocks.some(b=>b.surface===s.id&&overlap(a,b)))return '这里已有器物';
   for(const b of stockBoxes){if(b.max.y>s.y+.004&&b.min.y<s.y+h+.005&&overlap(a,boxRect(b)))return '这里已有藏书'}
   for(const b of objects()){if(s.container===b.object)continue;if(held?.type===b.type&&held.id===b.id)continue;if(b.maxY>s.y+.004&&b.minY<s.y+h+.005&&overlap(a,b.area))return '这里已有器物'}

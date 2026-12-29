@@ -1,30 +1,34 @@
 // 拂雪 · walkable waterside garden geometry, independent of the indoor room.
-// Image is only a distant atmospheric backdrop. Near pavilion, stone banks,
+// No scenic image backdrop: pavilion, stone banks,
 // bridge, railing, branches and leaves are actual 3D models; water is a planar mirror.
 import * as THREE from 'three';
 
-export function buildWatertown(parent,maps={}){
+export function buildRiver(parent,maps={}){
   const g=new THREE.Group();g.name='江南 · 水榭庭院';parent.add(g);
   const V=THREE.Vector3,Q=THREE.Quaternion,C=THREE.Color,U=new V(0,1,0);let seed=0x750cfe1d;
   const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const range=(a,b)=>a+(b-a)*rnd(),color=v=>new C(v),saturate=v=>Math.max(0,Math.min(1,v));
   const tex=(t,rx,ry)=>{if(!t)return undefined;let x=t.clone();x.wrapS=x.wrapT=THREE.RepeatWrapping;x.repeat.set(rx,ry);x.needsUpdate=true;return x;};
   const standard=(c,o={})=>new THREE.MeshStandardMaterial({color:c,roughness:.83,...o});
-  const wood=standard(0xc9c6bd,{map:tex(maps.wood,1,1.3),bumpMap:tex(maps.woodHeight,1,1.3),bumpScale:.002,roughness:.78});
-  const beam=standard(0xa49a88,{map:tex(maps.wood,1,1.2),bumpMap:tex(maps.woodHeight,1,1.2),bumpScale:.0016});
-  const gray=standard(0xc7cdc7,{map:tex(maps.tile,1.5,1.5),roughness:.96});
-  const pale=standard(0xcfcac0,{map:tex(maps.plaster,1.3,1.3),roughness:.97});
-  const coping=standard(0x484d4c,{map:tex(maps.tile,1,1),roughness:.80});
-  const soil=standard(0x717669,{map:tex(maps.tile,4,4),roughness:1});
-  const rock=standard(0x858779,{map:tex(maps.tile,1.5,1.5),roughness:.99});
+  const physical=(id,c,rx=1,ry=1,options={})=>{
+    const p=maps[id]||{};return standard(c,{map:tex(p.diff,rx,ry),normalMap:tex(p.normal,rx,ry),normalScale:new THREE.Vector2(.9,.9),roughnessMap:tex(p.rough,rx,ry),roughness:.94,...options});
+  };
+  const wood=physical('beam',0xd9cbbb,1,1.2,{roughness:.72});
+  const beam=physical('beam',0xa89b88,1,1.2,{roughness:.78});
+  const roofLining=beam.clone();roofLining.side=THREE.DoubleSide;
+  const gray=physical('stone',0xd2d3cc,1.4,1.4);
+  const pale=physical('moss-wall',0xe0ddd6,1.4,1.4);
+  const coping=physical('slate',0x91999b,1,1);
+  const soil=physical('grass',0xa5ad98,7,6);
+  const rock=physical('rock',0xa3a9a8,1,1);
   const snow=standard(0xe4e8e8,{roughness:.88});
   const lamp=standard(0xe1c18c,{emissive:0xffb65f,emissiveIntensity:0,roughness:.85});
-  const roofmat=standard(0x899195,{map:tex(maps.tile,7,4),roughness:.88,side:THREE.DoubleSide});
-  const darkRoof=standard(0x787f84,{map:tex(maps.tile,1,2),roughness:.92});
-  const bark=standard(0x625948,{map:tex(maps.wood,1.7,1),bumpMap:tex(maps.woodHeight,1,1),bumpScale:.005,roughness:1});
+  const roofmat=physical('slate',0xb3bcbe,6,4,{side:THREE.DoubleSide});
+  const darkRoof=physical('slate',0x949b9c,1,2);
+  const bark=physical('bark',0xc4b7a1,1,1,{roughness:1});
   // Use static merged geometry for the built fabric, fewer than 26 draw calls.
   const batches=new Map(),p=new V(),n=new V(),I=new Q(),snowMeshes=[];
-  function add(geo,pos,mat,q=I,tint=1,casts=false){
+  function add(geo,pos,mat,q=I,tint=1,casts=true){
     let k=batches.get(mat);if(!k){k={p:[],n:[],uv:[],c:[],i:[],mat,casts};batches.set(mat,k);}
     const a=geo.attributes.position,b=geo.attributes.normal,c=geo.attributes.uv,e=geo.index,off=k.p.length/3,t=typeof tint==='number'?[tint,tint,tint]:tint;
     for(let j=0;j<a.count;j++){
@@ -41,16 +45,14 @@ export function buildWatertown(parent,maps={}){
   }
   function curved(a,r1,r2,mat,t=1){for(let i=1;i<a.length;i++){let h=(i-1)/(a.length-1),e=i/(a.length-1);tube(a[i-1],a[i],THREE.MathUtils.lerp(r1,r2,h),THREE.MathUtils.lerp(r1,r2,e),mat,t);}}
   function sphere(x,y,z,r,mat,sx=1,sy=1,sz=1,t=1){const h=new THREE.IcosahedronGeometry(r,1);h.scale(sx,sy,sz);const a=h.attributes.position;for(let i=0;i<a.count;i++){let u=a.getX(i),v=a.getY(i),w=a.getZ(i),f=1+.09*Math.sin(u*8+v*12+w*6)+.05*Math.sin(v*37+w*19);a.setXYZ(i,u*f,v*f,w*f);}h.computeVertexNormals();add(h,new V(x,y,z),mat,I,t);}
-  // Banks and paths are already solid measured surfaces for future outdoor exploration.
-  box(-4.96,-.34,0,1.15,.38,24.7,gray,1);
-  box(-5.49,-.45,0,.18,.42,24.7,gray,.69);
-  box(-5.46,-.142,0,.25,.085,24.7,coping,.94);
-  for(let z=-12;z<12;z+=.53)box(-4.96,-.118,z,1.03,.042,.521,gray,range(.91,1.06));
-  box(-21.5,-.32,0,4.8,.36,27.,soil,.98);
-  box(-19.15,-.32,0,.18,.50,27.,gray,.84);
-  box(-19.1,-.057,0,.31,.105,27.,gray,.95);
+  // River retaining walls and walkable coping; ground terrain is owned by the
+  // estate so every geometry surface matches its actual locomotion height.
+  box(-5.49,-.35,2.6,.16,.70,36.0,gray,.84);
+  box(-5.44,-.075,2.6,.31,.105,36.,coping,.96);
+  box(-19.15,-.35,2.6,.18,.70,36.,gray,.88);
+  box(-19.15,-.075,2.6,.31,.105,36.,gray,.95);
   // Moist embankment and fragmented Taihu rock clusters.
-  for(const [cx,cz] of [[-6,-4.8],[-6,4.8],[-18.8,-3],[-18.7,2.7]]){
+  for(const [cx,cz] of [[-5.52,-4.8],[-5.52,8.8],[-19.0,-3],[-19.0,2.7]]){
     for(let j=0;j<8;j++)sphere(cx+range(-.31,.35),-.37+range(-.08,.23),cz+range(-.8,.8),range(.12,.41),rock,range(.6,1.3),range(.60,1.3),range(.5,1.30),range(.66,1.14));
   }
   // Pavilion: actual black-tiled curved roof with tile channels, layered eave,
@@ -84,9 +86,12 @@ export function buildWatertown(parent,maps={}){
     }
     // Delicate low rails and alternated panels.
     for(const x of [xL,xR]){
-      box(x,deck+.18,cz,.07,.06,d*.79,beam,.91);
-      box(x,deck+.66,cz,.10,.085,d*.81,wood,1.04);
-      for(let z=zL+.10;z<zR;z+=.17)box(x,deck+.43,z,.033,.42,.034,beam,range(.83,1.06));
+      const gap=x===xL&&cx>-17?.68:0;
+      const spans=gap>0?[[zL,cz-gap],[cz+gap,zR]]:[[zL,zR]];
+      for(const [a,b] of spans){
+        box(x,deck+.18,(a+b)/2,.07,.06,b-a,beam,.91);box(x,deck+.66,(a+b)/2,.10,.085,b-a,wood,1.04);
+        for(let z=a+.10;z<b;z+=.17)box(x,deck+.43,z,.033,.42,.034,beam,range(.83,1.06));
+      }
     }
     for(const z of [zL,zR])for(const x of [cx-w*.32,cx+w*.32])box(x,deck+.64,z,w*.17,.070,.10,wood,.92);
     const W=w*.60,D=d*.62,near=deck+.04;
@@ -104,7 +109,7 @@ export function buildWatertown(parent,maps={}){
         pos.push(x,profile(t,k)+roll+course,z);uv.push(k*.5+.5,t);
         if(a&&b){const ii=a*(along+1)+b,jj=ii-(along+1);if(si===1)ind.push(ii,jj-1,jj,ii,ii-1,jj-1);else ind.push(ii,jj,jj-1,ii,jj-1,ii-1);}
       }}
-      let r=new THREE.BufferGeometry();r.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));r.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));r.setIndex(ind);r.computeVertexNormals();add(r,new V(),roofmat);
+      let r=new THREE.BufferGeometry();r.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));r.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));r.setIndex(ind);r.computeVertexNormals();const lining=r.clone();lining.translate(0,-.060,0);add(lining,new V(),roofLining);add(r,new V(),roofmat);
       // Round eave mouths, repeating but non-uniform, plus visible underside rafters.
       for(let z=cz-D+.05;z<cz+D;z+=.09){
         const k=(z-cz)/D,y=profile(1,k);
@@ -132,8 +137,17 @@ export function buildWatertown(parent,maps={}){
     let lan=new THREE.LatheGeometry([new THREE.Vector2(.013,-.13),new THREE.Vector2(.080,-.08),new THREE.Vector2(.10,0),new THREE.Vector2(.08,.085),new THREE.Vector2(.021,.13)],16);add(lan,new V(lx,h-.49,lz),lamp);
     for(let a=0;a<8;a++){let angle=a*Math.PI/4;const x=lx+Math.cos(angle)*.094,z=lz+Math.sin(angle)*.094;tube([x,h-.55,z],[x,h-.43,z],.003,.003,beam,.8);}
   }
-  pavilion(-14.1,-5.0,3.0,4.9,-.05,2.34,1.06);
-  pavilion(-20.7,6.8,3.0,4.6,-.02,2.51,.91);
+  pavilion(-14.1,-5.0,3.0,4.9,-.02,2.45,1.06);
+  pavilion(-20.7,7.9,3.0,4.6,-.02,2.51,.91);
+  // Real covered waterside pier reaches west bank, no visually disconnected island.
+  for(let x=-19.32;x<-15.42;x+=.162)box(x,-.024,-5.0,.157,.045,1.41,wood,range(.9,1.03));
+  for(const z of [-5.78,-4.22]){
+    box(-17.40,.545,z,4.04,.075,.10,wood,.92);
+    for(let x=-19.2;x<-15.5;x+=.73){
+      box(x,.22,z,.075,.56,.075,beam,1);
+      box(x,-.37,z,.17,.65,.17,gray,.9);
+    }
+  }
   // Lateral white garden wall behind the waterside pavilion and its subtle tile coping.
   for(let z=-13;z<-7.25;z+=.77){
     box(-18.71,.71,z,.19,1.50,.77,pale,range(.91,1.02));
@@ -143,9 +157,9 @@ export function buildWatertown(parent,maps={}){
     for(let a=0;a<7;a++)tube([-18.87,y+.07,z-.35+a*.11],[-18.55,y+.07,z-.35+a*.11],.033,.033,darkRoof,range(.84,1.03),7);
   }
   // A modest real arched stone footbridge spanning a narrower off-axis canal.
-  const bx0=-5.53,bx1=-14.0,bz=5.2,bb=1.33;
-  const sy=t=>-.11+.98*Math.sin(Math.PI*t)**1.08;
-  const by=t=>-.54+.94*Math.sin(Math.PI*t)**.77;
+  const bx0=-5.42,bx1=-19.24,bz=5.2,bb=1.44;
+  const sy=t=>-.02+1.52*Math.sin(Math.PI*t)**1.16;
+  const by=t=>-.60+1.63*Math.sin(Math.PI*t)**.77;
   const pts=[],uv=[],ix=[];
   for(let i=0;i<29;i++){
     const a=i/28,x=THREE.MathUtils.lerp(bx0,bx1,a),y=sy(a),bottom=by(a);
@@ -154,7 +168,7 @@ export function buildWatertown(parent,maps={}){
     if(i){let j=i*4,k=j-4;ix.push(k,k+2,j+2,k,j+2,j,k+1,j+1,j+3,k+1,j+3,k+3,k,j,j+1,k,j+1,k+1,k+2,k+3,j+3,k+2,j+3,j+2);}
   }
   const arch=new THREE.BufferGeometry();arch.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));arch.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));arch.setIndex(ix);arch.computeVertexNormals();add(arch,new V(),gray);
-  for(let i=0;i<24;i++){let t=(i+.5)/24,x=THREE.MathUtils.lerp(bx0,bx1,t);box(x,sy(t)+.026,bz,Math.abs(bx1-bx0)/24-.008,.071,bb+.035,gray,range(.87,1.06));}
+  for(let i=0;i<43;i++){let t=(i+.5)/43,x=THREE.MathUtils.lerp(bx0,bx1,t);box(x,sy(t)+.026,bz,Math.abs(bx1-bx0)/43-.008,.071,bb+.035,gray,range(.87,1.06));}
   for(const sg of [-1,1]){
     const z=bz+sg*(bb*.5+.016),rail=[];
     for(let i=0;i<=14;i++){let t=i/14,x=THREE.MathUtils.lerp(bx0,bx1,t),y=sy(t);rail.push([x,y+.54,z]);if(i%2===0)box(x,y+.25,z,.082,.47,.092,gray,range(.88,1.05));}
@@ -199,10 +213,10 @@ export function buildWatertown(parent,maps={}){
       }
     }leafMesh(leaves,'willow');
   }
-  willow(-12.0,1.94,1.1);willow(-17.8,-.67,.86);
+  willow(-4.82,-5.9,1.20);willow(-20.12,-.67,1.36);willow(-20.0,9.35,1.12);willow(-4.66,8.30,.98);
   // A spring plum, leafless in winter, blossoms rendered as clustered tiny petals.
   const plum=[],buds=[];
-  {const x=-6.8,z=-3.05,h=1.95;curved([[x,-.13,z],[x+.06,.43,z+.04],[x-.17,.96,z+.13],[x-.39,1.55,z+.1],[x-.38,h,z-.03]],.105,.014,bark,.78);
+  {const x=-2.8,z=-5.15,h=1.95;curved([[x,-.13,z],[x+.06,.43,z+.04],[x-.17,.96,z+.13],[x-.39,1.55,z+.1],[x-.38,h,z-.03]],.105,.014,bark,.78);
     for(let i=0;i<12;i++){
       const a=i*2.399,h0=.66+i*.090,root=new V(x-.14,h0,z+.06),tip=root.clone().add(new V(Math.cos(a)*range(.33,.72),range(.32,.72),Math.sin(a)*range(.32,.72)));
       const mid=root.clone().lerp(tip,.47);mid.y+=.09;
@@ -217,7 +231,7 @@ export function buildWatertown(parent,maps={}){
     for(const p of buds)for(let i=0;i<4;i++){let a=i*1.57;temp.position.copy(p).add(new V(Math.cos(a)*.015,rnd()*.011,Math.sin(a)*.015));temp.rotation.set(0,0,0);temp.scale.set(1,.58,1);temp.updateMatrix();m.setMatrixAt(n++,temp.matrix);}m.computeBoundingSphere();g.add(m);flowers.push(m);
   }
   // Evergreen bamboo remains through the four seasons. Thin black-green culms.
-  for(const [cx,cz,n] of [[-6.25,2.94,9],[-17.2,-6.9,15],[-17.0,3.85,11]]){
+  for(const [cx,cz,n] of [[-4.72,-7.25,9],[-21.25,-6.9,19],[-20.5,3.85,15],[-3.3,7.14,9]]){
     const bamboo=[],culm=standard(0x596b42,{roughness:.87});
     for(let j=0;j<n;j++){
       const x=cx+range(-.38,.38),z=cz+range(-.42,.42),H=range(1.6,3.08);
@@ -231,44 +245,26 @@ export function buildWatertown(parent,maps={}){
       }
     }leafMesh(bamboo,'bamboo');
   }
-  // Snow follows the season at specific ground/stone surfaces, not a palette shift.
+  // Snow patches on real land at banks.
   for(let j=0;j<24;j++){
-    const x=-4.96+range(-.39,.39),z=range(-11,11),m=new THREE.Mesh(new THREE.CircleGeometry(range(.14,.31),13),snow);
-    m.rotateX(-Math.PI/2);m.position.set(x,-.093,z);m.scale.y=range(.5,1.5);m.visible=false;g.add(m);snowMeshes.push(m);
+    const x=(j%2?-5.11:-19.53)+range(-.18,.18),z=range(-11.6,17.0),m=new THREE.Mesh(new THREE.CircleGeometry(range(.10,.27),13),snow);
+    m.rotateX(-Math.PI/2);m.position.set(x,.002,z);m.scale.y=range(.5,1.5);m.visible=false;g.add(m);snowMeshes.push(m);
   }
   for(const b of batches.values()){
     let h=new THREE.BufferGeometry();h.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));h.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));h.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));h.setAttribute('color',new THREE.Float32BufferAttribute(b.c,3));h.setIndex(b.i);h.computeBoundingSphere();
-    b.mat.vertexColors=true;const mesh=new THREE.Mesh(h,b.mat);mesh.receiveShadow=true;mesh.castShadow=false;g.add(mesh);
+    b.mat.vertexColors=true;const mesh=new THREE.Mesh(h,b.mat);mesh.receiveShadow=true;mesh.castShadow=b.casts;g.add(mesh);
   }
-  // Distant photograph-like atmosphere only; all foreground is the above measured world.
-  const scenery=new THREE.TextureLoader().load(new URL('./assets/room/water-town.webp',import.meta.url).href);scenery.colorSpace=THREE.SRGBColorSpace;scenery.anisotropy=4;
-  const skyU={sceneMap:{value:scenery},day:{value:1},weather:{value:0},season:{value:0},sunWarm:{value:0}};
-  const backdropMat=new THREE.ShaderMaterial({uniforms:skyU,toneMapped:false,side:THREE.DoubleSide,vertexShader:'varying vec2 p;void main(){p=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`
-      varying vec2 p;uniform sampler2D sceneMap;uniform float day,weather,season,sunWarm;
-      void main(){vec3 c=texture2D(sceneMap,p).rgb;
-        float green=smoothstep(.015,.16,c.g-min(c.r,c.b))*smoothstep(.08,.20,c.g)*(1.-smoothstep(.65,.85,c.g));
-        float light=dot(c,vec3(.21,.72,.07));
-        vec3 aut=vec3(light*1.23,light*.87,light*.51);
-        vec3 wint=mix(vec3(light*.91,light*.94,light*.97),vec3(.77,.82,.86),.27);
-        if(season>1.5&&season<2.5)c=mix(c,aut,green*.74);
-        if(season>2.5)c=mix(c,wint,green*.83);
-        if(season>.5&&season<1.5)c=mix(c,c*vec3(.88,1.06,.91),green*.55);
-        c=mix(c,vec3(light)*vec3(.91,.98,1.02),weather*.32);
-        vec3 fog=vec3(.65,.71,.75);c=mix(c,fog,weather*.11);
-        c*=mix(vec3(.085,.115,.18),vec3(1.28,1.29,1.32),day);
-        c*=mix(vec3(1.),vec3(1.21,1.02,.87),sunWarm*.50);
-        gl_FragColor=vec4(c,1.);}
-  `});
-  const bg=new THREE.Mesh(new THREE.PlaneGeometry(37,24.75),backdropMat);bg.rotation.y=Math.PI/2;bg.position.set(-24.0,3.10,0);g.add(bg);
-  // Reflect the actual pavilion, branches, rail and distant backdrop from a virtual
+  // No image backdrop: the enclosing landscape and distant hills are actual
+  // terrain in the estate module, reflected along with every model.
+  // Reflect the actual pavilion, branches, rail and distant 3D mountains from a virtual
   // camera clipped to the canal plane. Reflection resolution is capped and updates
   // only while looking outside. Analytic distant reflection as robust fallback.
   const waterY=-.60,rt=new THREE.WebGLRenderTarget(768,432,{type:THREE.HalfFloatType,depthBuffer:true,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});
   rt.texture.colorSpace=THREE.LinearSRGBColorSpace;rt.texture.generateMipmaps=false;
-  const reflet={mirror:{value:rt.texture},reflectionMatrix:{value:new THREE.Matrix4()},map:{value:scenery},t:{value:0},weather:{value:0},day:{value:1},season:{value:0},valid:{value:0}};
+  const reflet={mirror:{value:rt.texture},reflectionMatrix:{value:new THREE.Matrix4()},t:{value:0},weather:{value:0},day:{value:1},season:{value:0},valid:{value:0}};
   const waterMat=new THREE.ShaderMaterial({toneMapped:false,uniforms:reflet,side:THREE.DoubleSide,vertexShader:`
     varying vec3 w;varying vec4 rp;uniform mat4 reflectionMatrix;void main(){vec4 a=modelMatrix*vec4(position,1.);w=a.xyz;rp=reflectionMatrix*a;gl_Position=projectionMatrix*viewMatrix*a;}`,fragmentShader:`
-    varying vec3 w;varying vec4 rp;uniform sampler2D mirror,map;uniform float t,weather,day,season,valid;
+    varying vec3 w;varying vec4 rp;uniform sampler2D mirror;uniform float t,weather,day,season,valid;
     float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
     vec2 ripple(vec2 p){vec2 n=vec2(0.);for(int i=0;i<4;i++){float a=float(i);float ang=.45+a*1.73;vec2 d=vec2(cos(ang),sin(ang));float f=7.0+a*7.2;float v=cos(dot(p,d)*f+t*(1.10+a*.19));n+=d*v*(.009/(1.+a*.38));}return n;}
     vec2 rain(vec2 p){vec2 grid=floor(p*2.7);vec2 n=vec2(0.);for(int i=0;i<3;i++){float a=float(i);vec2 q=grid+vec2(mod(a,2.),floor(a*.5));float k=h(q);vec2 c=q+vec2(h(q+22.03),h(q-18.21));vec2 d=p*2.7-c;float d0=length(d);float age=fract(t*.77+k);float wl=d0-age;float s=sin(wl*22.)*exp(-wl*wl*21.)*(1.-age)*smoothstep(.03,.16,d0);n+=normalize(d+1.e-5)*s*.008;}return n;}
@@ -277,9 +273,8 @@ export function buildWatertown(parent,maps={}){
       vec3 N=normalize(vec3(n.x,1.,n.y));
       float f=0.028+.97*pow(1.-clamp(dot(N,V),0.,1.),4.7);
       vec2 uv=rp.xy/max(.01,rp.w)+n*.20;
-      vec3 R=reflect(-V,N);float d=(-24.-w.x)/min(-.032,R.x);
-      vec2 faruv=vec2(.5-(w.z+R.z*d)/37.,.5+(w.y+R.y*d-3.10)/24.75);
-      vec3 fallback=texture2D(map,clamp(faruv,vec2(.002),vec2(.998))).rgb*mix(.13,1.13,day);
+      vec3 R=reflect(-V,N);
+      vec3 fallback=mix(vec3(.12,.18,.17),vec3(.47,.61,.72),clamp(R.y*.78+.44,0.,1.))*mix(.045,1.0,day);
       float edge=smoothstep(0.,.05,uv.x)*smoothstep(0.,.05,uv.y)*(1.-smoothstep(.95,1.,uv.x))*(1.-smoothstep(.95,1.,uv.y));
       vec3 ref=mix(fallback,texture2D(mirror,clamp(uv,vec2(.002),vec2(.998))).rgb,valid*edge);
       vec3 deep=vec3(.042,.071,.052)+.019*vec3(.7,.8,.66)*sin(p.x*2.1+p.y*.73+n.x*12.);
@@ -290,13 +285,17 @@ export function buildWatertown(parent,maps={}){
       c+=sparkle*vec3(.65,.64,.59)*.14;
       gl_FragColor=vec4(c,1.);
     }`});
-  const water=new THREE.Mesh(new THREE.PlaneGeometry(18.55,27),waterMat);water.name='流水 · 实时波面';water.rotation.x=-Math.PI/2;water.position.set(-14.72,waterY,0);g.add(water);
+  const water=new THREE.Mesh(new THREE.PlaneGeometry(13.74,36),waterMat);water.name='流水 · 实时波面';water.rotation.x=-Math.PI/2;water.position.set(-12.30,waterY,2.6);g.add(water);
   const refCam=new THREE.PerspectiveCamera(),reflectMatrix=reflet.reflectionMatrix.value,reflectPlane=new THREE.Plane(),clip=new THREE.Vector4(),q=new THREE.Vector4(),dir=new V(),focus=new V(),vb=new THREE.Vector4(),sb=new THREE.Vector4();
   const bias=new THREE.Matrix4().set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1);
   let last=-1e6,elapsed=0,reflectOK=true,forceReflect=true,checkedRT=false;const lastPosition=new V(1e3,1e3,1e3),lastRotation=new Q();
   water.onBeforeRender=(renderer,scene,camera)=>{
-    if(!reflectOK||!camera.isPerspectiveCamera||camera.position.y<=waterY+.05)return;
-    camera.getWorldDirection(dir);if(dir.x>-.32||(camera.position.x>-.8&&dir.x>-.64))return;
+    if(renderer.userData?.fxProbe||!reflectOK||!camera.isPerspectiveCamera||camera.position.y<=waterY+.05)return;
+    camera.getWorldDirection(dir);
+    const cx=camera.position.x;
+    if(cx>-5.42&&dir.x>-.18)return;
+    if(cx<-19.15&&dir.x<.18)return;
+    if(cx>1.0&&dir.x>-.60)return;
     // Expensive nested view is deliberately throttled; wave phase advances every frame.
     const low=!renderer.shadowMap.enabled,now=performance.now()/1000.0;
     const moving=lastPosition.distanceToSquared(camera.position)>.0025||1-Math.abs(lastRotation.dot(camera.quaternion))>.00016;
@@ -304,7 +303,7 @@ export function buildWatertown(parent,maps={}){
     if(!forceReflect&&now-last<interval)return;last=now;forceReflect=false;
     lastPosition.copy(camera.position);lastRotation.copy(camera.quaternion);
     if(!checkedRT){checkedRT=true;if(!renderer.extensions.has('EXT_color_buffer_float'))rt.texture.type=THREE.UnsignedByteType;}
-    const size=low?384:renderer.domElement.width>1800?896:768;
+    const quality=renderer.userData?.fxQuality||'auto';const size=low?384:quality==='ultra'?1280:quality==='high'?960:768;
     if(rt.width!==size)rt.setSize(size,Math.round(size*9/16));
     let target=renderer.getRenderTarget(),xr=renderer.xr.enabled,shadow=renderer.shadowMap.autoUpdate;
     try{
@@ -322,15 +321,15 @@ export function buildWatertown(parent,maps={}){
   };
   // Public environment control. Every season changes actual vegetation geometry,
   // blossom visibility and snow deposition, with corresponding material variation.
-  let state={hour:10,weather:'clear',season:'spring'},wind=1;
+  let state={hour:10,weather:'clear',season:'spring'},wind=1,lastSeason='';
   const seasons=['spring','summer','autumn','winter'],warm=new C();
   function setEnvironment(e={}){
     Object.assign(state,e);const hour=Number.isFinite(+state.hour)?+state.hour:10,h=(24+hour%24)%24,sun=Math.max(0,Math.sin(Math.PI*(h-6)/12));
     const day=Number.isFinite(+state.light)?Math.max(.025,Math.min(1,+state.light)):.09+.91*Math.pow(sun,.53),weather={clear:0,cloudy:.43,rain:1,snow:.62,fog:.88}[state.weather]??0,index=Math.max(0,seasons.indexOf(state.season));
-    skyU.day.value=day*(1-.18*weather);skyU.weather.value=weather;skyU.season.value=index;skyU.sunWarm.value=Math.pow(1-sun,1.8)*Math.min(1,day*2.5);
     reflet.day.value=day;reflet.weather.value=weather;reflet.season.value=index;wind=1+weather*.9;
     lamp.emissiveIntensity=.025+1.5*(Number.isFinite(+state.lampOn)?Math.max(0,Math.min(1,+state.lampOn)):Math.pow(1-sun,3));snowMeshes.forEach(m=>m.visible=index===3||state.weather==='snow');
-    soil.color.set(index===3?0x999d96:index===2?0x88816b:index===1?0x686f57:0x717669);
+    soil.color.set(index===3?0x9ea69e:index===2?0xab9e7e:index===1?0x859770:0x9ba489);
+    const seasonKey=state.season+'|'+state.weather; if(lastSeason!==seasonKey){lastSeason=seasonKey;
     for(const {m,category} of plants){
       m.visible=category==='bamboo'||(index!==3&&(category!=='plum'||index!==0));
       let c0,c1;
@@ -342,10 +341,11 @@ export function buildWatertown(parent,maps={}){
       if(m.instanceColor)m.instanceColor.needsUpdate=true;
     }
     for(const m of flowers)m.visible=index===0;
+    }
     forceReflect=true;return {...state};
   }
   function update(dt=.016){elapsed+=Math.min(.12,Math.max(0,dt||0));reflet.t.value=elapsed;leafTime.value=elapsed*wind;}
   setEnvironment();
-  g.userData={setEnvironment,update,walkable:{nearBank:{x:[-5.42,-4.36],z:[-12,12],y:-.095},bridge:{x:[bx1,bx0],z:[bz-bb/2,bz+bb/2]},pavilions:[{x:-14.1,z:-5},{x:-20.7,z:6.8}],outerBank:{x:[-24,-19.15],z:[-13.5,13.5]},water:{y:waterY,x:[-24,-5.45],z:[-13.5,13.5]}},animation:'planar reflection and analytic water flow'};
+  g.userData={setEnvironment,update,walkable:{nearBank:{x:[-5.42,-4.36],z:[-12,17.4],y:-.02},bridge:{x:[bx1,bx0],z:[bz-bb/2,bz+bb/2]},pavilions:[{x:-14.1,z:-5},{x:-20.7,z:7.9}],outerBank:{x:[-28.8,-19.15],z:[-12,17.4]},water:{y:waterY,x:[-19.15,-5.42],z:[-15.4,20.6]}},animation:'planar reflection and analytic water flow'};
   return {group:g,setEnvironment,update,water};
 }
