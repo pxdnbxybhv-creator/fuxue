@@ -1,0 +1,15 @@
+/* The ring is deliberately quiet: a small celadon/jade compass, not game chrome. */
+.fx-engine{position:relative;isolation:isolate;overflow:hidden;background:#28251e}
+.fx-engine>.fx-world,.fx-engine>.fx-hdr-present{position:absolute;inset:0;display:block;width:100%;height:100%;border:0;outline:0}
+.fx-world{z-index:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}
+.fx-world:active{cursor:grabbing}.fx-world.fx-can-pick{cursor:pointer}
+.fx-world:focus-visible{outline:1px solid #dfc799;outline-offset:-3px}
+.fx-hdr-present{z-index:1;pointer-events:none;dynamic-range-limit:no-limit}
+.fx-stick{display:none;position:absolute;z-index:4;left:max(22px,env(safe-area-inset-left));bottom:max(24px,calc(env(safe-area-inset-bottom) + 12px));width:84px;height:84px;border-radius:50%;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;background:linear-gradient(140deg,#28291d59,#1619112a);border:1px solid #e9debe4a;box-shadow:0 1px 14px #241c141f,inset 0 0 0 4px #d8cfb50d;color:#f5edd3}
+.fx-stick-ring{width:62px;height:62px;box-sizing:border-box;display:grid;place-items:center;border:1px solid #ede3bd3d;border-radius:50%;background:linear-gradient(#efe9cd20 0 0) center/1px 100% no-repeat,linear-gradient(#efe9cd20 0 0) center/100% 1px no-repeat}
+.fx-stick-nub{display:block;box-sizing:border-box;width:26px;height:26px;border-radius:50%;background:radial-gradient(at 35% 25%,#d0d3b4bd,#acb598a3 68%,#8c967d);border:1px solid #f1e6c99c;box-shadow:0 2px 5px #241e156b}
+.fx-stick[data-active]{background-color:#282a20a1}.fx-stick[hidden],.fx-object-hint[hidden]{display:none!important}
+.fx-object-hint{position:absolute;pointer-events:none;z-index:3;bottom:84px;left:50%;transform:translateX(-50%);padding:5px 11px;border:1px solid #d4c39869;border-radius:15px;background:#24241bc7;color:#f1e7cd;font:12px/1.5 "Songti SC","Noto Serif SC",serif;letter-spacing:.12em;white-space:nowrap}
+@media(pointer:coarse),(hover:none){.fx-stick{display:flex}.fx-object-hint{display:none}}
+@media(max-height:620px){.fx-stick{bottom:max(14px,env(safe-area-inset-bottom));width:70px;height:70px}.fx-stick-ring{width:53px;height:53px}}
+@media(prefers-contrast:more){.fx-stick{border-color:#fff}.fx-stick-nub{background:#e5e5ca}}
