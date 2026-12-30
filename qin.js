@@ -1,4 +1,4 @@
-import { QIN_NOTES, QIN_HUI } from './audio.js?v=4';
+import { QIN_NOTES, QIN_HUI } from './audio.js?v=5';
 
 /** Accessible touch/keyboard guqin overlay. No music plays until touched. */
 export function createQin({sound,onPluck}={}){

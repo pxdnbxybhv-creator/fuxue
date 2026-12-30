@@ -1,6 +1,6 @@
 # 拂雪 · 江南隐居
 
-**[走进宅院](https://pxdnbxybhv-creator.github.io/fuxue/)** · 一个不需要帐号、不经服务器记录生活的江南小世界（V4）。以 11 英寸 iPad Pro 和桌面浏览器为主，项目文件与声音全部由本站提供。
+**[走进宅院](https://pxdnbxybhv-creator.github.io/fuxue/)** · 一个不需要帐号、不经服务器记录生活的江南小世界（V5 性能分支）。以 11 英寸 iPad Pro 和桌面浏览器为主，项目文件与声音全部由本站提供。
 
 ![拂雪实时场景](./assets/preview/study.jpg)
 
@@ -33,5 +33,5 @@
 - `new-world.js / private-study.js / furniture.js / engine.js / sky-environment.js / world-navigation.js / candle.js`：可走的宅院、真实陈设、天空、抗锯齿、物理照明与坐卧。
 - `farm-and-pets.js / cooking.js / fishing.js / fish-jar.js / beijing.js`：农作、动物、实体厨房、钓竿、活鱼缸和北京时间单一日历。
 - `books.js / tea.js / placement.js / arts-furniture.js / activities.js / audio.js / qin.js`：书茶、琴棋书画和真实声景。
-- [全部来源与授权](./docs/SOURCES.md) · [视觉标定和回归](./docs/VISUAL-QA.md) · [生活联测说明](./docs/ESTATE-QA.md) · [V4实际性能验收](./docs/PERFORMANCE-V4.md) · [北京时间和鱼获存档](./docs/V4-CLOCK-FISHING.md)。
+- [全部来源与授权](./docs/SOURCES.md) · [视觉标定和回归](./docs/VISUAL-QA.md) · [生活联测说明](./docs/ESTATE-QA.md) · [V4实际性能验收](./docs/PERFORMANCE-V4.md) · [V5 性能专项与真机测试入口](./docs/PERFORMANCE-V5.md) · [北京时间和鱼获存档](./docs/V4-CLOCK-FISHING.md)。
 - 第三版宅院基准 [bd6cecbc](https://github.com/pxdnbxybhv-creator/fuxue/tree/bd6cecbc2e67759ac4ca606a8dc68853ae26af9f)；第二版书房的可回溯快照为 [d2b3df1](https://github.com/pxdnbxybhv-creator/fuxue/tree/d2b3df1ad5b037574f220afe45c0f8228135ece1)；[第一版](https://github.com/pxdnbxybhv-creator/fuxue/tree/fc11f3ddb65e4e014d04bdb95a879f7485695fcc)也保留在历史中。

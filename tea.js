@@ -244,6 +244,10 @@ export function buildTea(scene){
   brushAndStone(root,m);
   // Movable containers preserve their child vessels and shadows. Dimensions
   // are conservative world metre bounds around each actual base origin.
+  // Handles, ceramic surfaces and their contact shadows never move relative
+  // to the vessel. Only the separately carriable group transforms stay live.
+  const movable=new Set([tray,pot,a,b]);
+  root.traverse(o=>{if(o===root||movable.has(o))return;o.updateMatrix();o.matrixAutoUpdate=false;});
   root.getPlacementItems=()=>[
    {type:'tea',id:'tea-tray',object:tray,width:.634,depth:.354,height:.039,base:0,top:.0294,container:true},
    {type:'tea',id:'qinghua-pot',object:pot,width:.32,depth:.169,height:.157,base:0},

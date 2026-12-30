@@ -2,13 +2,14 @@
 // Units = metres. Nothing in the walkable region is a photo backdrop.
 // CC0 scanned PBR materials in assets/world, see SOURCES.md.
 import * as THREE from 'three';
-import {buildHall} from './assets/world/hall.js?v=4';
-import {buildRiver} from './assets/world/river.js?v=4';
+import {buildHall} from './assets/world/hall.js?v=5';
+import {buildRiver} from './assets/world/river.js?v=5';
 
 const DIM={minX:-28.8,maxX:12.2,minZ:-12,maxZ:17.4};
 const clamp=THREE.MathUtils.clamp;
 const V=THREE.Vector3,Q=THREE.Quaternion;
 const ROOM={hall:{x0:-4.4,x1:4.4,z0:-3.2,z1:3.2},study:{x0:4.4,x1:9.4,z0:-3.2,z1:1.5},kitchen:{x0:5.2,x1:9.2,z0:4.0,z1:7.6}};
+const roomList=Object.values(ROOM);
 export const landmarks={
   home:{position:[5.10,1.55,-1.60],target:[7.82,1.02,-.55],label:'拂雪小书房'},
   bedroom:{position:[5.95,1.55,.55],target:[7.67,1.14,-1.8],label:'小书房'},
@@ -76,7 +77,11 @@ export function buildWorld(scene,options={}){
   const sceneNormal=new V();
   function collider(x,y,z,w,h,d){colliders.push(new THREE.Box3(pos(x-w/2,y-h/2,z-d/2),pos(x+w/2,y+h/2,z+d/2)));}
   function append(geo,loc,mat,opt={}){
-    const casts=opt.cast!==false,lod=opt.lod||detailTier,key=zone+'-'+mat.uuid+'-'+casts+'-'+lod;let b=buckets.get(key);if(!b){b={p:[],n:[],uv:[],c:[],i:[],mat,casts,zone,lod};buckets.set(key,b);}
+    // The rolled wall caps alone used to have a single sphere covering both
+    // riverbanks. Four strips keep most of that micro-detail out of a lateral
+    // view without fragmenting other material batches into hundreds of draws.
+    const sector=zone==='estate-walls'&&mat===tileCap?(loc.x<-12?'W':loc.x>8?'E':loc.z<0?'N':'S'):'';
+    const casts=opt.cast!==false,lod=opt.lod||detailTier,key=zone+sector+'-'+mat.uuid+'-'+casts+'-'+lod;let b=buckets.get(key);if(!b){b={p:[],n:[],uv:[],c:[],i:[],mat,casts,zone,lod};buckets.set(key,b);}
     const P=geo.attributes.position,N=geo.attributes.normal,U=geo.attributes.uv,ind=geo.index,off=b.p.length/3,q=opt.q||I;
     const tint=opt.tint??1,t=Array.isArray(tint)?tint:[tint,tint,tint],scale=opt.scale??1;
     for(let j=0;j<P.count;j++){
@@ -456,7 +461,9 @@ export function buildWorld(scene,options={}){
   // Clip tree growth to the exterior, not the camera: real walls/eaves and every
   // leaf's endpoints are tested so foliage can frame a window but cannot penetrate it.
   function occupiedByHouse(p,extra=.18){
-    return p.y>-.05&&p.y<4.45&&Object.values(ROOM).some(r=>p.x>=r.x0-extra&&p.x<=r.x1+extra&&p.z>=r.z0-extra&&p.z<=r.z1+extra);
+    if(p.y<=-.05||p.y>=4.45)return false;
+    for(const r of roomList)if(p.x>=r.x0-extra&&p.x<=r.x1+extra&&p.z>=r.z0-extra&&p.z<=r.z1+extra)return true;
+    return false;
   }
   function twigClear(a,b){for(let i=0;i<=8;i++){const p=a.clone().lerp(b,i/8);if(occupiedByHouse(p,.20))return false;}return true;}
   function leafyTree(x,z,H=3.5,species='leaf',dense=1){
@@ -632,6 +639,7 @@ export function buildWorld(scene,options={}){
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('color',new THREE.Float32BufferAttribute(b.c,3));g.setIndex(b.i);g.computeBoundingSphere();
     const mesh=new THREE.Mesh(g,b.mat);mesh.name=b.zone;mesh.castShadow=b.casts;mesh.receiveShadow=true;mesh.userData.lod=b.lod;mesh.userData.baseCast=b.casts;mesh.matrixAutoUpdate=false;mesh.updateMatrix();shell.add(mesh);staticLOD.push(mesh);
   }
+  buckets.clear(); // typed GPU buffers now own the data, not the builder's JS arrays
   // Additional exact rail/post collision volumes for waterfront pavilion; bridge
   // and boardwalk are handled by the analytic union of their physical decks.
   for(const x of[-15.28,-12.93])for(const z of[-6.91,-3.09])collider(x,1.02,z,.19,2.1,.19);
@@ -648,19 +656,21 @@ export function buildWorld(scene,options={}){
     if(!rect(x,z,bounds.minX,bounds.maxX,bounds.minZ,bounds.maxZ))return false;
     return x>=-5.42||x<=-19.15||onBridge(x,z)||onPier(x,z)||onPavilion(x,z);
   }
+  const rimX=[],rimZ=[];
+  for(let k=0;k<12;k++){rimX.push(Math.cos(k*Math.PI/6));rimZ.push(Math.sin(k*Math.PI/6));}
   function canWalk(x,z,r=.19){
     if(!rawWalkable(x,z))return false;
     // Joint union before radius tests, so crossing connected deck-to-shore seams
     // never introduces a false gap. Sampling the perimeter is geometrically stable.
     for(let k=0;k<12;k++){
-      const a=k*Math.PI/6;if(!rawWalkable(x+Math.cos(a)*r,z+Math.sin(a)*r))return false;
+      if(!rawWalkable(x+rimX[k]*r,z+rimZ[k]*r))return false;
     }return true;
   }
   function heightAt(x,z){
     if(!rawWalkable(x,z))return NaN;
     if(onBridge(x,z)){const t=clamp((bridgeX1-x)/(bridgeX1-bridgeX0),0,1);return -.02+1.52*Math.sin(Math.PI*t)**1.16;}
     if(onPier(x,z)||onPavilion(x,z))return -.001;
-    if(Object.values(ROOM).some(a=>rect(x,z,a.x0,a.x1,a.z0,a.z1)))return .002;
+    for(const a of roomList)if(rect(x,z,a.x0,a.x1,a.z0,a.z1))return .002;
     return -.018;
   }
   // Season/weather change does not rebuild any geometry or recolour thousands
@@ -682,16 +692,21 @@ export function buildWorld(scene,options={}){
       else if(season==='summer'){lo=0x416438;hi=0x819c61;}
       else{lo=0x46683f;hi=0x8da768;}
       paletteA.set(lo);paletteB.set(hi);const data=new Float32Array(spec.length*3);
-      for(let i=0;i<spec.length;i++){const f=spec[i][3];paletteMix.copy(paletteA).lerp(paletteB,f);if(!grass)paletteMix.multiplyScalar(.74+.26*f);data.set([paletteMix.r,paletteMix.g,paletteMix.b],i*3);}
+      for(let i=0;i<spec.length;i++){const f=spec[i][3];paletteMix.copy(paletteA).lerp(paletteB,f);if(!grass)paletteMix.multiplyScalar(.74+.26*f);const j=i*3;data[j]=paletteMix.r;data[j+1]=paletteMix.g;data[j+2]=paletteMix.b;}
       sets.push(new THREE.InstancedBufferAttribute(data,3));
     }
     mesh.userData.palette=sets;mesh.userData.fullGeo=originalGeometry;mesh.userData.fullCount=spec.length;mesh.userData.grass=grass;
   }
-  for(const d of leaves)buildPalette(d);
-  for(const d of grassGroups)buildPalette(d,true);
-  for(const m of buds){m.userData.fullCount=m.count;m.userData.isBud=true;}
+  // Do not retain a second JS object graph of endpoints for every blade after
+  // its matrices and four compact season buffers exist.
+  for(const d of leaves){buildPalette(d);d.spec=null;}
+  for(const d of grassGroups){buildPalette(d,true);d.spec=null;}
+  const simplePetal=new THREE.OctahedronGeometry(.034);
+  const normals=simplePetal.attributes.normal;
+  for(let i=0;i<normals.count;i++){p.fromBufferAttribute(simplePetal.attributes.position,i).normalize();normals.setXYZ(i,p.x,p.y,p.z);}
+  for(const m of buds){m.userData.fullCount=m.count;m.userData.fullGeo=m.geometry;m.userData.isBud=true;}
   const start=performance.now()/1000;
-  let state={hour:10,season:'spring',weather:'clear',light:1,lampOn:0},qualityMode='',adaptiveReduced=false,adaptiveGoodSince=0,lastSeason='',lastSnow=null,lastGrass=null,lastLamp=-1,envChanges=0,qualityChanges=0,viewKey='';
+  let state={hour:10,season:'spring',weather:'clear',light:1,lampOn:0},qualityMode='',adaptiveReduced=false,adaptiveGoodSince=0,lastSeason='',lastSnow=null,lastGrass=null,lastLamp=-1,envChanges=0,qualityChanges=0,viewDirty=true,visibilityPasses=0;
   function setEnvironment(next={}){
     state={...state,...next};hall.userData.setEnvironment?.(state);river.setEnvironment(state);
     const season=paletteNames.includes(state.season)?state.season:'spring',snow=season==='winter'||state.weather==='snow',night=Number.isFinite(+state.lampOn)?clamp(+state.lampOn,0,1):0;
@@ -699,73 +714,87 @@ export function buildWorld(scene,options={}){
     if(Math.abs(night-lastLamp)>.001){lastLamp=night;paper.emissiveIntensity=.07+(1-night)*.18;silk.emissiveIntensity=.022+1.60*night;for(const m of warmFixtures)m.intensity=2.15*night;}
     if(snow!==lastSnow){lastSnow=snow;for(const m of seasonSnow)m.visible=snow;}
     const grassShow=!(state.weather==='snow'&&season==='winter');
-    if(grassShow!==lastGrass){lastGrass=grassShow;for(const {mesh} of grassGroups)mesh.visible=grassShow;}
+    if(grassShow!==lastGrass){viewDirty=true;lastGrass=grassShow;for(const {mesh} of grassGroups)mesh.visible=grassShow;}
     if(season!==lastSeason||snow!==lastTerrainSnow){
       lastTerrainSnow=snow;grassMat.color.set(snow?0xc5c3af:season==='autumn'?0xaea381:season==='summer'?0x92a980:0xa0b28a);
     }
-    if(season===lastSeason)return {...state};lastSeason=season;envChanges++;
+    if(season===lastSeason)return {...state};viewDirty=true;lastSeason=season;envChanges++;
     const index=paletteNames.indexOf(season);
     for(const b of buds)b.visible=season==='spring';
     for(const {mesh,species} of leaves){mesh.userData.seasonVisible=species==='pine'||species==='evergreen'||season!=='winter';mesh.visible=mesh.userData.seasonVisible;mesh.instanceColor=mesh.userData.palette[index];}
     for(const {mesh} of grassGroups){mesh.instanceColor=mesh.userData.palette[index];}
     return {...state};
   }
-  let lastTerrainSnow=null;const dirCamera=new V(),visibleCenter=new V();
+  let lastTerrainSnow=null,lastArea='',lastX=Infinity,lastZ=Infinity,westBlocked=false;
+  const dirCamera=new V(),westStructure=staticLOD.filter(m=>/^(west-tree|west-terrain)/.test(m.name)||m.name==='far-canal-shore');
   const isInside=(c,r)=>c.x>r.x0+.06&&c.x<r.x1-.06&&c.z>r.z0+.06&&c.z<r.z1-.06&&c.y<3.35;
+  // One cheap portal check while turning; ordinary frustum rejection still runs at
+  // display cadence inside Three for both the main and reflected cameras. Do NOT
+  // bake main-camera visibility into shadow/reflect render lists.
+  function farPatch(mesh,dist2,metres,cheap){
+    // Count distance to the near edge of the patch rather than its centre.
+    // Keep a one-metre return band so geometry does not chatter near a boundary.
+    const edge=metres+mesh.boundingSphere.radius+(cheap?-1:0);
+    return dist2>edge*edge;
+  }
   function visibility(camera){
     if(!camera)return;
-    const c=camera.position,low=qualityMode==='low'||(qualityMode==='auto'&&adaptiveReduced),coarseRoof=low||qualityMode==='auto';camera.getWorldDirection(dirCamera);
-    const inside=isInside(c,ROOM.study)?'study':isInside(c,ROOM.hall)?'hall':isInside(c,ROOM.kitchen)?'kitchen':'outside';
-    // A conservative portal/motion view: hide river only when clearly behind a real
-    // solid exterior wall or behind the field of view. Other objects use normal
-    // frustum culling and no scene graph rebuild is needed during a turn.
-    let riverVisible=true;
+    const c=camera.position,low=qualityMode==='low'||(qualityMode==='auto'&&adaptiveReduced),balanced=qualityMode==='auto'&&!low;
+    let inside='',cover=false;
     if(low){
-      if(inside==='study')riverVisible=c.x<5.70&&dirCamera.x<-.28;
-      else if(inside==='hall')riverVisible=dirCamera.x<.20;
-      else if(inside==='kitchen')riverVisible=dirCamera.x<-.22;
-      else if(c.x>-.8&&dirCamera.x>.33)riverVisible=false;
-      else if(c.x<-22&&dirCamera.x<-.33)riverVisible=false;
-    }river.group.visible=riverVisible;
-    const coarse=low||qualityMode==='auto';
-    // Each tree/grass patch already has a bounding sphere: vary only instance
-    // count, never rebuild geometry, upload matrices or modify topology while walking.
+      camera.getWorldDirection(dirCamera);
+      inside=isInside(c,ROOM.study)?'study':isInside(c,ROOM.hall)?'hall':isInside(c,ROOM.kitchen)?'kitchen':'outside';
+      const sameArea=inside===lastArea&&!viewDirty;
+      // A small reveal/occlude band prevents tiny touch jitter at one angle
+      // from repeatedly submitting or dropping a complete bank of trees.
+      const riverMargin=sameArea?(river.group.visible?.045:-.045):0;
+      let show=true;
+      if(inside==='study')show=c.x<5.70&&dirCamera.x<-.28+riverMargin;
+      else if(inside==='hall')show=dirCamera.x<.20+riverMargin;
+      else if(inside==='kitchen')show=dirCamera.x<-.22+riverMargin;
+      else if(c.x>-.8)show=dirCamera.x<=.33+riverMargin;
+      else if(c.x<-22)show=dirCamera.x>=-.33-riverMargin;
+      river.group.visible=show;
+      cover=inside==='study'&&dirCamera.x>-.42+(sameArea?(westBlocked?-.045:.045):0);
+    }
+    const portalChange=cover!==westBlocked,dx=c.x-lastX,dz=c.z-lastZ;
+    if(!viewDirty&&!portalChange&&inside===lastArea&&dx*dx+dz*dz<.36)return;
+    lastX=c.x;lastZ=c.z;lastArea=inside;westBlocked=cover;viewDirty=false;visibilityPasses++;
+    for(const m of westStructure)m.visible=m.userData.tierVisible&&!cover;
     for(const {mesh} of leaves){
-      const visible=mesh.userData.seasonVisible!==false;
-      if(!visible){mesh.visible=false;continue;}
-      const bs=mesh.boundingSphere;if(!bs)continue;visibleCenter.copy(bs.center);
-      const dx=visibleCenter.x-c.x,dz=visibleCenter.z-c.z,dist2=dx*dx+dz*dz;
-      const count=mesh.userData.fullCount;
-      let factor=low?(dist2>400?.28:dist2>120?.40:.57):qualityMode==='auto'?(dist2>500?.52:.78):1;
-      const n=Math.max(1,Math.ceil(count*factor));if(mesh.count!==n)mesh.count=n;
-      mesh.visible=!(low&&inside==='study'&&visibleCenter.x<-8&&dirCamera.x>-.40);
+      const bs=mesh.boundingSphere;
+      if(!bs)continue;
+      const dx=bs.center.x-c.x,dz=bs.center.z-c.z,dist2=dx*dx+dz*dz;
+      if(!low&&!balanced){
+        const far=farPatch(mesh,dist2,qualityMode==='ultra'?28:15,mesh.geometry===mediumLeaf);
+        mesh.geometry=far?mediumLeaf:mesh.userData.fullGeo;
+      }
+      const f=low?(dist2>400?.28:dist2>120?.40:.57):balanced?(dist2>500?.52:.78):1;
+      mesh.count=Math.max(1,Math.ceil(mesh.userData.fullCount*f));
+      mesh.visible=mesh.userData.seasonVisible!==false&&!(cover&&bs.center.x<-8);
+    }
+    for(const mesh of buds){
+      if(!mesh.visible)continue;
+      const bs=mesh.boundingSphere,dx=bs.center.x-c.x,dz=bs.center.z-c.z;
+      mesh.geometry=low||farPatch(mesh,dx*dx+dz*dz,qualityMode==='ultra'?13:balanced?4:8,mesh.geometry===simplePetal)?simplePetal:mesh.userData.fullGeo;
     }
     for(const {mesh} of grassGroups){
-      if(!lastGrass){mesh.visible=false;continue;}
-      const bs=mesh.boundingSphere;if(!bs)continue;const dx=bs.center.x-c.x,dz=bs.center.z-c.z,dist2=dx*dx+dz*dz;
-      const n=Math.max(1,Math.ceil(mesh.userData.fullCount*(low?(dist2>180?.16:.35):qualityMode==='auto'?.62:1)));
-      if(mesh.count!==n)mesh.count=n;
-      // Distant centimetre-scale blades below the visible pixel size are safely removed.
-      mesh.visible=!(low&&(dist2>1050||(inside==='study'&&bs.center.x<-5&&dirCamera.x>-.4)));
-    }
-    // Avoid sending far western structural meshes toward a closed bedroom window.
-    // Static objects remain fully physical and instantly return as the user turns.
-    const westBlocked=low&&inside==='study'&&dirCamera.x>-.45;
-    const key=inside+'|'+westBlocked+'|'+qualityMode+'|'+adaptiveReduced;
-    if(key!==viewKey){
-      viewKey=key;
-      for(const m of staticLOD){
-        const tier=m.userData.lod==='both'||(coarseRoof?m.userData.lod==='low':m.userData.lod==='high');
-        const behind=westBlocked&&(/^west-tree|^west-terrain/.test(m.name)||m.name==='far-canal-shore');
-        m.visible=tier&&!behind;
+      const bs=mesh.boundingSphere;
+      if(!bs)continue;
+      const dx=bs.center.x-c.x,dz=bs.center.z-c.z,dist2=dx*dx+dz*dz;
+      if(!low&&!balanced){
+        const far=farPatch(mesh,dist2,qualityMode==='ultra'?32:18,mesh.geometry===lowGrass);
+        mesh.geometry=far?lowGrass:mesh.userData.fullGeo;
       }
+      mesh.count=Math.max(1,Math.ceil(mesh.userData.fullCount*(low?(dist2>180?.16:.35):balanced?.62:1)));
+      mesh.visible=!!lastGrass&&!(low&&(dist2>1050||(cover&&bs.center.x<-5)));
     }
   }
   // Runtime adaptive load does not issue texture loads. Use hysteresis so a slow
   // few frames do not flip geometry or cause an oscillation when the user turns.
   function applyGeometryLOD(){
-    const low=qualityMode==='low'||(qualityMode==='auto'&&adaptiveReduced),coarse=low||qualityMode==='auto';viewKey='';
-    for(const m of staticLOD){m.visible=m.userData.lod==='both'||(coarse?m.userData.lod==='low':m.userData.lod==='high');m.castShadow=m.userData.baseCast&&(!low||m.name==='private-study'||m.name==='kitchen-architecture'||m.name==='hall-facade');}
+    const low=qualityMode==='low'||(qualityMode==='auto'&&adaptiveReduced),coarse=low||qualityMode==='auto';viewDirty=true;
+    for(const m of staticLOD){m.visible=m.userData.tierVisible=m.userData.lod==='both'||(coarse?m.userData.lod==='low':m.userData.lod==='high');m.castShadow=m.userData.baseCast&&(!low||m.name==='private-study'||m.name==='kitchen-architecture'||m.name==='hall-facade');}
     for(const m of terrainLOD)m.geometry.setIndex(low?m.userData.lowIndex:coarse?m.userData.mediumIndex:m.userData.fullIndex);
     for(const {mesh,kind} of leaves){mesh.geometry=low?lowLeaf:coarse?mediumLeaf:mesh.userData.fullGeo;mesh.count=Math.ceil(mesh.userData.fullCount*(low?.47:coarse?.73:1));mesh.castShadow=!coarse&&kind==='canopy';}
     for(const {mesh} of grassGroups){mesh.geometry=coarse?lowGrass:mesh.userData.fullGeo;mesh.count=Math.ceil(mesh.userData.fullCount*(low?.35:coarse?.61:1));}
@@ -792,10 +821,14 @@ export function buildWorld(scene,options={}){
     qualityMode=q;adaptiveReduced=false;adaptiveGoodSince=0;qualityChanges++;lib.setQuality(q);river.setQuality?.(q);applyGeometryLOD();
   }
   function getDiagnostics(){
-    const d={quality:qualityMode,effectiveLOD:qualityMode==='auto'?(adaptiveReduced?'low-adaptive':'balanced'):qualityMode,adaptiveReduced,environmentPaletteSwitches:envChanges,qualityChanges,palettePrebuilt:true,trianglesVisible:0,instancesVisible:0,objectsVisible:0,river:river.getDiagnostics?.()};
+    const d={quality:qualityMode,effectiveLOD:qualityMode==='auto'?(adaptiveReduced?'low-adaptive':'balanced'):qualityMode,adaptiveReduced,environmentPaletteSwitches:envChanges,qualityChanges,visibilityPasses,palettePrebuilt:true,trianglesVisible:0,instancesVisible:0,objectsVisible:0,river:river.getDiagnostics?.()};
     function count(n,visible=true){visible=visible&&n.visible;if(!visible)return;if(n.isMesh){d.objectsVisible++;const g=n.geometry,t=(g.index?.count||g.attributes.position.count)/3,k=n.isInstancedMesh?n.count:1;d.trianglesVisible+=t*k;if(n.isInstancedMesh)d.instancesVisible+=k;}for(const c of n.children)count(c,visible);}
     count(group);return d;
   }
+  // Only this immutable scenery subtree is frozen, never gameplay objects or the
+  // parent scene. Bone-less foliage, stream normals and weather move in shaders.
+  group.updateWorldMatrix(true,true);
+  group.traverse(o=>{if(o.isMesh){o.matrixAutoUpdate=false;}});
   const api={group,hall,river,colliders,bounds,heightAt,canWalk,landmarks,setEnvironment,update,setQuality,setAdaptiveLoad,getDiagnostics,
     spawn:{position:[...landmarks.home.position],target:[...landmarks.home.target]},
     geometry:{rooms:ROOM,water:{x:[-19.15,-5.42],y:-.60},bridge:{x:[bridgeX0,bridgeX1],z:[bridgeZ-bridgeHalf,bridgeZ+bridgeHalf]},pier:{x:[-19.32,-15.37],z:[-5.72,-4.28]},actual3D:true}};

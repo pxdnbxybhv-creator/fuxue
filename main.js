@@ -1,16 +1,16 @@
 import * as THREE from 'three';
-import {createStudio} from './studio.js?v=4';
-import { createEngine } from './engine.js?v=4';
-import {buildWorld} from './new-world.js?v=4';
-import {buildPrivateStudy} from './private-study.js?v=4';
-import {buildFarmAndPets} from './farm-and-pets.js?v=4';
-import {buildKitchen,createCooking,KITCHEN_ITEMS,COOK_RECIPES} from './cooking.js?v=4';
-import {createLife} from './life.js?v=4';
-import {buildFishing} from './fishing.js?v=4';
-import {buildFishJar} from './fish-jar.js?v=4';
-import { buildFurniture } from './furniture.js?v=4';
-import { buildTea } from './tea.js?v=4';
-import { buildBooks } from './books.js?v=4';
+import {createStudio} from './studio.js?v=5';
+import { createEngine } from './engine.js?v=5';
+import {buildWorld} from './new-world.js?v=5';
+import {buildPrivateStudy} from './private-study.js?v=5';
+import {buildFarmAndPets} from './farm-and-pets.js?v=5';
+import {buildKitchen,createCooking,KITCHEN_ITEMS,COOK_RECIPES} from './cooking.js?v=5';
+import {createLife} from './life.js?v=5';
+import {buildFishing} from './fishing.js?v=5';
+import {buildFishJar} from './fish-jar.js?v=5';
+import { buildFurniture } from './furniture.js?v=5';
+import { buildTea } from './tea.js?v=5';
+import { buildBooks } from './books.js?v=5';
 
 const $ = (id) => document.getElementById(id);
 const stage=$('stage'),panel=$('panel'),panelBody=$('panel-body'),startup=$('startup');
@@ -142,13 +142,13 @@ async function init(){
     if(farm.assetErrors?.length)issues.push(...farm.assetErrors);
     document.addEventListener('fuxue:environment',e=>{environment=e.detail;privateHome.setEnvironment(environment)});
     engine.goTo(presets.room.position,presets.room.target,0);
-    const [props,workshop,acoustic,instrument]=await Promise.all([import('./arts-furniture.js?v=4'),import('./activities.js?v=4'),import('./audio.js?v=4'),import('./qin.js?v=4')]);
+    const [props,workshop,acoustic,instrument]=await Promise.all([import('./arts-furniture.js?v=5'),import('./activities.js?v=5'),import('./audio.js?v=5'),import('./qin.js?v=5')]);
     arts=await props.buildArtsFurniture(scene);sound=acoustic.createSoundscape();
     qin=instrument.createQin({sound,onPluck:i=>arts?.pluckQin?.(i)});
     activities=workshop.createActivities({onGoChange:stones=>{arts?.setGoStones?.(stones);engine?.invalidate?.(true)},onArtwork:(id,src)=>{arts?.setArtwork?.(id,src);engine?.invalidate?.()}});
     engine.setColliders?.([...(Array.isArray(f)?f:(f?.colliders??[])),...(arts?.colliders??[]),...world.colliders,...privateHome.colliders,...kitchen.colliders,...farm.colliders,...(fishJar.colliders||[])]);
     tea=await buildTea(scene);books=await buildBooks(scene);
-    const {createPlacement}=await import('./placement.js?v=4');placement=createPlacement({scene,engine,books,tea,arts,notify,onInspectTea:details,surfaces:privateHome.placementSurfaces});
+    const {createPlacement}=await import('./placement.js?v=5');placement=createPlacement({scene,engine,books,tea,arts,notify,onInspectTea:details,surfaces:privateHome.placementSurfaces});
     const oldCandle=life.getSnapshot('candle');if(oldCandle?.position?.length===3&&oldCandle.position.every(Number.isFinite)&&Math.abs(oldCandle.position[0])<40&&Math.abs(oldCandle.position[2])<32&&oldCandle.position[1]>=-.55&&oldCandle.position[1]<4&&candle){candle.root.position.fromArray(oldCandle.position);if(oldCandle.touched)candle.setLit(oldCandle.lit);}
     studio.ready();await engine.prepare?.({budgetMs:1000});ready=true;engine.start((dt,camera)=>{books.update?.(dt,camera??engine.camera);tea?.update?.(dt);room?.userData?.update?.(dt,camera??engine.camera,engine.renderer);arts?.update?.(dt);farm?.update(dt,camera??engine.camera,environment);kitchen?.update(dt,environment,camera??engine.camera);sound?.setListener?.((camera??engine.camera).position,(camera??engine.camera).rotation.y);fishing?.update?.(dt,camera??engine.camera,environment);fishJar?.update?.(dt,camera??engine.camera,environment);placement?.update?.(dt,camera??engine.camera);});
     requestAnimationFrame(()=>requestAnimationFrame(()=>{hideStartup();let first=true;try{first=!sessionStorage.getItem('fuxue.entered');sessionStorage.setItem('fuxue.entered','1')}catch{}if(first)notify('从窗下开始。推开视线，沿门走出去；左上印章里有手记。',4300);}));

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {works} from './assets/books/catalog.js?v=4';
+import {works} from './assets/books/catalog.js?v=5';
 
 // No text is fetched from third parties at runtime. Public-domain transcriptions are lazy-loaded.
 const ASSET=new URL('./assets/books/',import.meta.url), CSS=new URL('./reader.css',import.meta.url);

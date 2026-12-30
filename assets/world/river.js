@@ -191,7 +191,7 @@ export function buildRiver(parent,maps={}){
   const foliage=standard(0xffffff,{side:THREE.DoubleSide,roughness:.84});
   let leafTime={value:0};
   foliage.onBeforeCompile=sh=>{sh.uniforms.leafTime=leafTime;sh.vertexShader='uniform float leafTime;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n#ifdef USE_INSTANCING\n transformed.z+=0.10*transformed.y*sin(leafTime*1.8+instanceMatrix[3].x*4.0+instanceMatrix[3].z*3.0);\n#endif');};
-  const plants=[],flowers=[],evergreen=[],deciduous=[],budGeo=new THREE.SphereGeometry(.021,5,4),petal=standard(0xf5d8d3,{roughness:.89});
+  const plants=[],flowers=[],evergreen=[],deciduous=[],budGeo=new THREE.SphereGeometry(.021,5,4),budLite=new THREE.OctahedronGeometry(.021),petal=standard(0xf5d8d3,{roughness:.89});
   const temp=new THREE.Object3D(),qleaf=new Q(),eul=new THREE.Euler();
   function leafMesh(spec,category){
     if(!spec.length)return;for(let i=spec.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[spec[i],spec[j]]=[spec[j],spec[i]];}
@@ -265,6 +265,7 @@ export function buildRiver(parent,maps={}){
     let h=new THREE.BufferGeometry();h.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));h.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));h.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));h.setAttribute('color',new THREE.Float32BufferAttribute(b.c,3));h.setIndex(b.i);h.computeBoundingSphere();
     b.mat.vertexColors=true;const mesh=new THREE.Mesh(h,b.mat);mesh.receiveShadow=true;mesh.castShadow=b.casts;mesh.userData.lod=b.lod;mesh.userData.baseCast=b.casts;g.add(mesh);lodMeshes.push(mesh);
   }
+  batches.clear();
   // A genuine shallow-to-deep sculpted riverbed beneath the optical surface.
   // Bed slope, submerged cobbles and stones are rendered real geometry; the water
   // transmits the actual bottom near the viewer. No screenshot is used.
@@ -313,9 +314,13 @@ export function buildRiver(parent,maps={}){
     const r=range(.045,.15)*(rnd()>.91?1.9:1),y=waterY-channelDepth(x,z)+r*.17;
     pebSpec.push([x,y,z,r,range(.55,1.40),range(.42,.74),range(.64,1.27),range(-Math.PI,Math.PI),rnd()]);
   }
-  const pebbleGeom=new THREE.IcosahedronGeometry(1,1),pebbles=new THREE.InstancedMesh(pebbleGeom,pebbleMat,pebSpec.length),PObj=new THREE.Object3D(),PC=new C();
+  const pebbleGeom=new THREE.IcosahedronGeometry(1,1),pebbleLite=new THREE.IcosahedronGeometry(1,0),pebbles=new THREE.InstancedMesh(pebbleGeom,pebbleMat,pebSpec.length),PObj=new THREE.Object3D(),PC=new C();
+  // The coarser rounded stones remain true 3-D pebbles (20 vs 80 faces). Using
+  // radial normals preserves the soft highlights on small, submerged stones.
+  pebbleLite.setAttribute('normal',pebbleLite.attributes.position.clone());
   // Fill instance colours before first render.
   for(let i=0;i<pebSpec.length;i++){const [x,y,z,r,sx,sy,sz,rot,f]=pebSpec[i];PObj.position.set(x,y,z);PObj.rotation.set(0,rot,.12*Math.sin(rot));PObj.scale.set(r*sx,r*sy,r*sz);PObj.updateMatrix();pebbles.setMatrixAt(i,PObj.matrix);PC.set(0x8e8b7b).lerp(new C(0xd4c9b0),f);pebbles.setColorAt(i,PC);}
+  const allPebbles=pebSpec.length;pebSpec.length=0;
   pebbles.instanceColor.needsUpdate=true;pebbles.computeBoundingSphere();pebbles.castShadow=false;pebbles.receiveShadow=false;g.add(pebbles);
   // Low uses a real transparent flowing surface and analytic sky reflection with
   // zero nested renders. High/ultra add a cached planar image of actual geometry.
@@ -329,6 +334,12 @@ export function buildRiver(parent,maps={}){
     float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
     vec2 surfaceSlope(vec2 p){
       vec2 adv=p-vec2(.058,.37)*t; // metres/sec, coherent downstream translation
+      if(low>.5){
+        float a=dot(adv,vec2(2.9,6.7))+1.16*sin(adv.x*.87+adv.y*.43);
+        float b=dot(adv,vec2(-4.4,12.3))-.8*sin(adv.x*.52-adv.y*.81);
+        vec2 ca=cos(vec2(a,b));
+        return vec2(dot(ca,vec2(.018,.012)),dot(ca,vec2(.024,-.016)))*(.82+weather*1.16);
+      }
       float warp=1.76*sin(adv.x*.87+adv.y*.43)+1.18*sin(adv.x*.52-adv.y*.81);
       float a=dot(adv,vec2(2.9,6.7))+warp+1.15*sin(adv.x*1.41+adv.y*.23);
       float b=dot(adv,vec2(-4.4,12.3))-warp*.76+1.04*sin(adv.x*2.1-adv.y*1.02);
@@ -382,14 +393,18 @@ export function buildRiver(parent,maps={}){
   const refCam=new THREE.PerspectiveCamera(),reflectMatrix=reflet.reflectionMatrix.value,reflectPlane=new THREE.Plane(),clip=new THREE.Vector4(),q=new THREE.Vector4(),dir=new V(),focus=new V();
   const bias=new THREE.Matrix4().set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1);
   let last=-1e6,reflectOK=true,dirty=true,checkedRT=false,hasMirror=false,qualityMode='auto',adaptiveReduced=false,passes=0,skipped=0,lastCost=0;
-  const lastPosition=new V(1e3,1e3,1e3),lastRotation=new Q();
+  const lastPosition=new V(1e3,1e3,1e3),lastRotation=new Q(),waterPlanePoint=new V(0,waterY+.006,0);
+  // The sampled pose is separate from the last mirror capture. Comparing motion
+  // to that old capture would prevent recapture forever after a long walk.
+  const observedPosition=new V(),observedRotation=new Q();let hasPose=false,settleUntil=0;
+  let movingMirrorSkips=0;
   function applyLOD(){
     const small=qualityMode==='low'||(qualityMode==='auto'&&adaptiveReduced),coarse=small||qualityMode==='auto';
     reflet.low.value=small?1:0;
     if(small){reflet.valid.value=0;reflet.mirror.value=neutral;}
     dirty=true;
     for(const m of lodMeshes){m.visible=m.userData.lod==='both'||(coarse?m.userData.lod==='low':m.userData.lod==='high');m.castShadow=!small&&m.userData.baseCast;}
-    pebbles.count=small?Math.floor(pebSpec.length*.48):coarse?Math.floor(pebSpec.length*.72):pebSpec.length;
+    pebbles.geometry=coarse?pebbleLite:pebbleGeom;pebbles.count=small?Math.floor(allPebbles*.48):coarse?Math.floor(allPebbles*.72):allPebbles;
     setPlantQuality(small?'low':qualityMode);
   }
   function setQuality(q='auto'){qualityMode=q;adaptiveReduced=false;applyLOD();}
@@ -399,28 +414,35 @@ export function buildRiver(parent,maps={}){
     reflet.low.value=low?1:0;
     if(low){reflet.valid.value=0;reflet.mirror.value=neutral;skipped++;return;}
     if(renderer.userData?.fxProbe||!reflectOK||!camera.isPerspectiveCamera||camera.position.y<=waterY+.045)return;
+    const now=nowSeconds(),flag=renderer.userData?.fxMoving;
+    const changed=hasPose&&(observedPosition.distanceToSquared(camera.position)>.000025||1-Math.abs(observedRotation.dot(camera.quaternion))>.000002);
+    observedPosition.copy(camera.position);observedRotation.copy(camera.quaternion);hasPose=true;
+    // Without an engine motion flag (e.g. direct Three integration), detect an
+    // actual pose change and wait for a short rest, not an entire permission tick.
+    if(flag===true||changed)settleUntil=now+.24;
+    const motion=flag===true||now<settleUntil;
+    const dp=lastPosition.distanceToSquared(camera.position),dq=1-Math.abs(lastRotation.dot(camera.quaternion));
+    const valid=hasMirror&&dp<9.&&dq<.15;
+    reflet.valid.value=valid?1:0;reflet.mirror.value=valid?rt.texture:neutral;
+    if(motion){skipped++;movingMirrorSkips++;return;}
     camera.getWorldDirection(dir);const cx=camera.position.x;
     if(cx>-5.42&&dir.x>-.15||cx<-19.15&&dir.x<.15||cx>1.0&&dir.x>-.59)return;
-    const now=nowSeconds(),dp=lastPosition.distanceToSquared(camera.position),dq=1-Math.abs(lastRotation.dot(camera.quaternion)),motion=renderer.userData?.fxMoving??(dp>.012||dq>.00035);
     const perf=Number(renderer.userData?.fxPerfScale??1);
-    if(hasMirror&&dp<9.&&(dq<.15)){reflet.mirror.value=rt.texture;reflet.valid.value=1;}else{reflet.valid.value=0;reflet.mirror.value=neutral;}
-    // Moving/turning should NEVER force a second full scene render frequently.
-    // Adaptive mode suspends mirrors during motion on pressure-prone hardware.
-    const wait=motion?(quality==='auto'?1.10:.78):(quality==='auto'?2.1:1.35);
-    if(quality==='auto'&&motion){skipped++;return;}
-    if(now-last<wait){skipped++;return;}
-    if(hasMirror&&!dirty&&!motion&&dp<.004&&dq<.0001&&now-last<4.0)return;
-    if(motion&&perf<.70){skipped++;return;}
+    // Never issue a recursive scene draw on a navigation frame (all tiers).
+    // At rest refresh for changed lighting/pose, or occasionally for moving
+    // subjects. Waves, caustics and the analytic sky continue independently.
+    const wait=quality==='auto'?2.1:1.35;
+    if(now-last<wait||hasMirror&&!dirty&&dp<.004&&dq<.0001&&now-last<4.){skipped++;return;}
     if(!checkedRT){checkedRT=true;if(!renderer.extensions.has('EXT_color_buffer_float'))rt.texture.type=THREE.UnsignedByteType;}
     const size=quality==='ultra'?1024:quality==='high'?768:perf<.85?384:512;
-    if((rt.width!==size)&&(!motion||!hasMirror)){rt.setSize(size,Math.round(size*9/16));hasMirror=false;}
+    if(rt.width!==size){rt.setSize(size,Math.round(size*9/16));hasMirror=false;}
     last=now;dirty=false;lastPosition.copy(camera.position);lastRotation.copy(camera.quaternion);
     let target=renderer.getRenderTarget(),xr=renderer.xr.enabled,shadow=renderer.shadowMap.autoUpdate;
     const st=performance.now();
     try{
       camera.getWorldPosition(refCam.position);refCam.position.y=2*waterY-refCam.position.y;focus.copy(camera.position).add(dir);focus.y=2*waterY-focus.y;
       refCam.up.set(0,-1,0);refCam.lookAt(focus);refCam.near=camera.near;refCam.far=camera.far;refCam.projectionMatrix.copy(camera.projectionMatrix);refCam.updateMatrixWorld();
-      reflectPlane.setFromNormalAndCoplanarPoint(U,new V(0,waterY+.006,0)).applyMatrix4(refCam.matrixWorldInverse);
+      reflectPlane.setFromNormalAndCoplanarPoint(U,waterPlanePoint).applyMatrix4(refCam.matrixWorldInverse);
       clip.set(reflectPlane.normal.x,reflectPlane.normal.y,reflectPlane.normal.z,reflectPlane.constant);
       const p=refCam.projectionMatrix.elements;q.set((Math.sign(clip.x)+p[8])/p[0],(Math.sign(clip.y)+p[9])/p[5],-1,(1+p[10])/p[14]);clip.multiplyScalar(2/clip.dot(q));p[2]=clip.x;p[6]=clip.y;p[10]=clip.z+1-.002;p[14]=clip.w;
       refCam.projectionMatrixInverse.copy(refCam.projectionMatrix).invert();reflectMatrix.copy(bias).multiply(refCam.projectionMatrix).multiply(refCam.matrixWorldInverse);
@@ -441,15 +463,15 @@ export function buildRiver(parent,maps={}){
       let lo,hi;if(category==='bamboo'){lo=index===3?0x4c593c:0x53663c;hi=index===3?0x82906a:0x879550;}
       else if(index===0){lo=0x667f42;hi=0xaab46f;}else if(index===1){lo=0x405d36;hi=0x789452;}else{lo=0x92633e;hi=0xe0be69;}
       const buf=new Float32Array(spec.length*3);colorA.set(lo);colorB.set(hi);
-      for(let i=0;i<spec.length;i++){const f=spec[i][3];colorMix.copy(colorA).lerp(colorB,f).multiplyScalar(.72+.27*f);buf.set([colorMix.r,colorMix.g,colorMix.b],i*3);}
+      for(let i=0;i<spec.length;i++){const f=spec[i][3];colorMix.copy(colorA).lerp(colorB,f).multiplyScalar(.72+.27*f);const j=i*3;buf[j]=colorMix.r;buf[j+1]=colorMix.g;buf[j+2]=colorMix.b;}
       arr.push(new THREE.InstancedBufferAttribute(buf,3));
-    }m.userData.colorCache=arr;m.userData.fullGeo=m.geometry;
+    }m.userData.colorCache=arr;m.userData.fullGeo=m.geometry;m.userData.fullCount=spec.length;delete m.userData.spec;
   }
   for(const {m,category} of plants)cacheColors(m,category);
   function setPlantQuality(q){
     const low=q==='low',medium=q==='auto';
-    for(const {m} of plants){m.geometry=low?lowLeaf:medium?mediumLeaf:m.userData.fullGeo;m.count=Math.ceil(m.userData.spec.length*(low?.62:medium?.78:1));}
-    for(const m of flowers){if(!m.userData.maxCount)m.userData.maxCount=m.count;m.count=Math.ceil(m.userData.maxCount*(low?.48:medium?.72:1));}
+    for(const {m} of plants){m.geometry=low?lowLeaf:medium?mediumLeaf:m.userData.fullGeo;m.count=Math.ceil(m.userData.fullCount*(low?.62:medium?.78:1));}
+    for(const m of flowers){if(!m.userData.maxCount)m.userData.maxCount=m.count;m.geometry=low||medium?budLite:budGeo;m.count=Math.ceil(m.userData.maxCount*(low?.48:medium?.72:1));}
   }
   function setEnvironment(e={}){
     const prevHour=state.hour;Object.assign(state,e);const hour=Number.isFinite(+state.hour)?+state.hour:10,h=(24+hour%24)%24,sun=Math.max(0,Math.sin(Math.PI*(h-6)/12));
@@ -464,8 +486,26 @@ export function buildRiver(parent,maps={}){
       for(const m of flowers)m.visible=index===0;
     }return {...state};
   }
-  function update(dt=.016){const t=nowSeconds()-timeOrigin;flowTime.value=t;leafTime.value=t*wind;}
-  function getDiagnostics(){return {flowMetresPerSecond:.374,phase:flowTime.value,bed:true,pebbles:pebbles.count,quality:qualityMode,adaptiveReduced,reflectionPasses:passes,skippedReflection:skipped,lastReflectionCPUms:Math.round(lastCost*10)/10,reflectionSize:[rt.width,rt.height],reflectionValid:!!reflet.valid.value};}
+  // The 36 m channel's bounding sphere reaches into the east study. Its actual
+  // box does not. Reject the three layers together without splitting draw calls.
+  // Only the water stack is gated here. Riverbank buildings, plants, lights and
+  // shadow casters stay visible to every shadow/reflection camera independently.
+  water.updateMatrix();water.geometry.computeBoundingBox();bedGeo.computeBoundingBox();pebbles.computeBoundingBox();
+  const channelBox=water.geometry.boundingBox.clone().applyMatrix4(water.matrix).union(bedGeo.boundingBox).union(pebbles.boundingBox).expandByScalar(.05);
+  const waterFrustum=new THREE.Frustum(),viewProjection=new THREE.Matrix4(),previousView=new THREE.Matrix4();
+  let hasView=false;
+  function update(dt=.016,camera){
+    const t=nowSeconds()-timeOrigin;flowTime.value=t;leafTime.value=t*wind;
+    if(!camera?.isPerspectiveCamera)return;
+    camera.updateWorldMatrix(true,false);g.updateWorldMatrix(true,false);
+    viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(g.matrixWorld);
+    if(hasView&&previousView.equals(viewProjection))return;
+    hasView=true;previousView.copy(viewProjection);
+    waterFrustum.setFromProjectionMatrix(viewProjection,camera.coordinateSystem,camera.reversedDepth);
+    const show=waterFrustum.intersectsBox(channelBox);
+    water.visible=bed.visible=pebbles.visible=show;
+  }
+  function getDiagnostics(){return {flowMetresPerSecond:.374,phase:flowTime.value,bed:true,pebbles:pebbles.count,quality:qualityMode,adaptiveReduced,reflectionPasses:passes,skippedReflection:skipped,movingMirrorSkips,lastReflectionCPUms:Math.round(lastCost*10)/10,reflectionSize:[rt.width,rt.height],reflectionValid:!!reflet.valid.value};}
   setEnvironment();setQuality('auto');
   g.userData={setEnvironment,update,setQuality,setAdaptiveLoad,getDiagnostics,walkable:{nearBank:{x:[-5.42,-4.36],z:[-12,17.4],y:-.02},bridge:{x:[bx1,bx0],z:[bz-bb/2,bz+bb/2]},pavilions:[{x:-14.1,z:-5},{x:-20.7,z:7.9}],outerBank:{x:[-28.8,-19.15],z:[-12,17.4]},water:{y:waterY,x:[-19.15,-5.42],z:[-15.4,20.6]}},animation:'directional real-time transparent current and actual submerged bed'};
   return {group:g,setEnvironment,update,setQuality,setAdaptiveLoad,getDiagnostics,water,bed,pebbles};

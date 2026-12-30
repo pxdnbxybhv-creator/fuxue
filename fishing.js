@@ -1,6 +1,6 @@
 // 拂雪 · 临流垂钓。A real cast / float / bite / line-tension game, not a menu award.
 import * as THREE from 'three';
-const CSS=new URL('./fishing.css?v=4',import.meta.url),UP=new THREE.Vector3(0,1,0),TAU=Math.PI*2;
+const CSS=new URL('./fishing.css?v=5',import.meta.url),UP=new THREE.Vector3(0,1,0),TAU=Math.PI*2;
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),lerp=(a,b,t)=>a+(b-a)*t,finite=Number.isFinite;
 const STORAGE='fuxue.fishing.v4';
 const saveLocal=v=>{try{localStorage.setItem(STORAGE,JSON.stringify(v))}catch{}};
@@ -119,6 +119,7 @@ export function buildFishing(scene,{engine,life,tank,notify=()=>{},onChange,snap
  mats.push(bamboo,handle);
  const handleMesh=mesh(new THREE.CylinderGeometry(.011,.014,1,9),handle);
  const ROD_N=20,ROD_K=8,rodGeo=new THREE.BufferGeometry(),rodP=new Float32Array((ROD_N+1)*ROD_K*3),rodN=new Float32Array(rodP.length),rodC=new Float32Array(rodP.length),rodI=[];
+ const ringCos=Array.from({length:ROD_K},(_,j)=>Math.cos(j/ROD_K*TAU)),ringSin=Array.from({length:ROD_K},(_,j)=>Math.sin(j/ROD_K*TAU));
  for(let i=0;i<=ROD_N;i++)for(let j=0;j<ROD_K;j++){const ix=(i*ROD_K+j)*3,t=i/ROD_N,band=[.25,.5,.75].some(x=>Math.abs(t-x)<.017)?.69:.91+.09*Math.sin(j*.82);rodC[ix]=band;rodC[ix+1]=band*.98;rodC[ix+2]=band*.89;if(i<ROD_N){const a=i*ROD_K+j,b=i*ROD_K+(j+1)%ROD_K,c=(i+1)*ROD_K+j,d=(i+1)*ROD_K+(j+1)%ROD_K;rodI.push(a,c,b,b,c,d)}}
  rodGeo.setAttribute('position',new THREE.BufferAttribute(rodP,3));rodGeo.setAttribute('normal',new THREE.BufferAttribute(rodN,3));rodGeo.setAttribute('color',new THREE.BufferAttribute(rodC,3));rodGeo.setIndex(rodI);const rodMesh=mesh(rodGeo,bamboo);rodMesh.frustumCulled=false;
  const lineGeo=new THREE.BufferGeometry(),linePos=new Float32Array(16*3);lineGeo.setAttribute('position',new THREE.BufferAttribute(linePos,3));const lineMat=new THREE.LineBasicMaterial({color:0xe1e0cb,transparent:true,opacity:.76,depthWrite:false});mats.push(lineMat);geos.push(lineGeo);const line=marked(new THREE.Line(lineGeo,lineMat));line.frustumCulled=false;rig.add(line);
@@ -221,14 +222,14 @@ export function buildFishing(scene,{engine,life,tank,notify=()=>{},onChange,snap
  function segment(mesh,a,b){direction.subVectors(b,a);const length=direction.length();mesh.position.addVectors(a,b).multiplyScalar(.5);mesh.scale.set(1,length,1);if(length>.001)mesh.quaternion.setFromUnitVectors(UP,direction.normalize())}
  function update(dt=0,cam=camera,envState){if(!active||disposed)return;elapsedVisual+=Math.min(.22,dt||.016);cam.updateMatrixWorld(true);
   const phase=data.pending?'landed':round.phase,wind=['rain','snow','storm','drizzle'].includes(envState?.weather)?1.65:1,charge=phase==='aim'?round.charge:0,tension=phase==='reeling'?round.tension:0;
-  cam.localToWorld(base.set(.28,-.36,-.48));cam.localToWorld(mid.set(.32,-.21-.09*charge,-.78));cam.localToWorld(ctrl1.set(.35,-.05-.13*charge,-1.06));cam.localToWorld(ctrl2.set(.36,.065-.21*charge-.04*tension,-1.37));cam.localToWorld(tip.set(.37,.105-.28*charge-.15*tension,-1.77));segment(handleMesh,base,mid);
+  base.set(.28,-.36,-.48).applyMatrix4(cam.matrixWorld);mid.set(.32,-.21-.09*charge,-.78).applyMatrix4(cam.matrixWorld);ctrl1.set(.35,-.05-.13*charge,-1.06).applyMatrix4(cam.matrixWorld);ctrl2.set(.36,.065-.21*charge-.04*tension,-1.37).applyMatrix4(cam.matrixWorld);tip.set(.37,.105-.28*charge-.15*tension,-1.77).applyMatrix4(cam.matrixWorld);segment(handleMesh,base,mid);
   // The bamboo shaft bends continuously, with tapered internodes, rather than
   // three angular cylinders. 168 vertices are rewritten only on rendered frames.
   for(let i=0;i<=ROD_N;i++){const t=i/ROD_N,s=1-t;
    pCurve.copy(mid).multiplyScalar(s*s*s).addScaledVector(ctrl1,3*s*s*t).addScaledVector(ctrl2,3*s*t*t).addScaledVector(tip,t*t*t);
    tCurve.copy(ctrl1).sub(mid).multiplyScalar(3*s*s);tmp.copy(ctrl2).sub(ctrl1);tCurve.addScaledVector(tmp,6*s*t);tmp.copy(tip).sub(ctrl2);tCurve.addScaledVector(tmp,3*t*t).normalize();
    uCurve.crossVectors(tCurve,UP).normalize();if(uCurve.lengthSq()<.001)uCurve.set(1,0,0);vCurve.crossVectors(tCurve,uCurve).normalize();const radius=lerp(.010,.0028,t);
-   for(let j=0;j<ROD_K;j++){const a=j/ROD_K*TAU,k=(i*ROD_K+j)*3;crossCurve.copy(uCurve).multiplyScalar(Math.cos(a)).addScaledVector(vCurve,Math.sin(a));rodP[k]=pCurve.x+radius*crossCurve.x;rodP[k+1]=pCurve.y+radius*crossCurve.y;rodP[k+2]=pCurve.z+radius*crossCurve.z;rodN[k]=crossCurve.x;rodN[k+1]=crossCurve.y;rodN[k+2]=crossCurve.z}
+   for(let j=0;j<ROD_K;j++){const k=(i*ROD_K+j)*3;crossCurve.copy(uCurve).multiplyScalar(ringCos[j]).addScaledVector(vCurve,ringSin[j]);rodP[k]=pCurve.x+radius*crossCurve.x;rodP[k+1]=pCurve.y+radius*crossCurve.y;rodP[k+2]=pCurve.z+radius*crossCurve.z;rodN[k]=crossCurve.x;rodN[k+1]=crossCurve.y;rodN[k+2]=crossCurve.z}
   }rodGeo.attributes.position.needsUpdate=true;rodGeo.attributes.normal.needsUpdate=true;
   const floating=['casting','waiting','nibble','bite','reeling','landed'].includes(phase)&&!!castTarget;bobber.visible=floating&&phase!=='landed';line.visible=floating&&phase!=='landed';fish.visible=phase==='landed'&&!!data.pending;
   let x=0,y=-.60,z=0;if(floating){const t=phase==='casting'?round.castProgress:phase==='reeling'?clamp(round.progress,0,1):0;point.copy(castTarget);
@@ -239,7 +240,7 @@ export function buildFishing(scene,{engine,life,tank,notify=()=>{},onChange,snap
    for(let i=0;i<16;i++){const t=i/15;tmp.lerpVectors(tip,point,t);tmp.y-=Math.sin(Math.PI*t)*(.12*(1-clamp(tension,0,1)));linePos[i*3]=tmp.x;linePos[i*3+1]=tmp.y;linePos[i*3+2]=tmp.z}lineGeo.attributes.position.needsUpdate=true;
   }
   const pulse=phase==='nibble'||phase==='bite'||phase==='reeling'||elapsedVisual-splashAt<1.5;for(let i=0;i<ripples.length;i++){const o=ripples[i];o.visible=floating&&pulse&&phase!=='casting'&&phase!=='landed';if(o.visible){const a=(elapsedVisual*.70+i*.47)%1;o.position.set(x,-.595,z);o.scale.setScalar(.055+a*.35);o.material.opacity=.37*(1-a)}}
-  if(fish.visible){const c=data.pending;bodyMat.color.set(FISH_SPECIES[c.species]?.color||0x999d8f);finMat.color.copy(bodyMat.color).multiplyScalar(.70);cam.localToWorld(fish.position.set(-.20,-.19,-.60));fish.quaternion.copy(cam.quaternion).multiply(q.setFromAxisAngle(UP,Math.PI/2));fish.scale.setScalar(clamp(c.length/200,.05,.24));fish.rotation.z+=.012*Math.sin(elapsedVisual*4)}
+  if(fish.visible){const c=data.pending;bodyMat.color.set(FISH_SPECIES[c.species]?.color||0x999d8f);finMat.color.copy(bodyMat.color).multiplyScalar(.70);fish.position.set(-.20,-.19,-.60).applyMatrix4(cam.matrixWorld);fish.quaternion.copy(cam.quaternion).multiply(q.setFromAxisAngle(UP,Math.PI/2));fish.scale.setScalar(clamp(c.length/200,.05,.24));fish.rotation.z+=.012*Math.sin(elapsedVisual*4)}
   if(!cue.hidden&&floating){tmp.copy(bobber.position);tmp.y+=.13;tmp.project(cam);cue.style.left=clamp((tmp.x+1)*50,7,93)+'%';cue.style.top=clamp((1-tmp.y)*50,11,79)+'%'}
  }
  function interact(meta,obj,hit){if(meta?.type!=='fishing')return false;if(hit?.distance>4.2){notify('走近竹竿再垂钓。');return true}open(meta.id);return true}

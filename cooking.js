@@ -153,7 +153,9 @@ function mergeStatic(parent){
   for(const [m,b] of buckets){
     const p=new Float32Array(b.count*3),n=new Float32Array(b.count*3),uv=new Float32Array(b.count*2);
     let k=0;for(let i=0;i<b.p.length;i++){p.set(b.p[i],k*3);n.set(b.n[i],k*3);uv.set(b.uv[i],k*2);k+=b.p[i].length/3;}
-    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p,3));g.setAttribute('normal',new THREE.BufferAttribute(n,3));g.setAttribute('uv',new THREE.BufferAttribute(uv,2));g.computeBoundingSphere();mesh(parent,g,m);
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p,3));g.setAttribute('normal',new THREE.BufferAttribute(n,3));g.setAttribute('uv',new THREE.BufferAttribute(uv,2));g.computeBoundingSphere();const baked=mesh(parent,g,m);
+    // The geometry is baked in station space; food and tools move by their parent pivots.
+    baked.updateMatrix();baked.matrixAutoUpdate=false;
   }
 }
 export function buildKitchen(scene,{origin=[0,0,0],rotation=0}={}){

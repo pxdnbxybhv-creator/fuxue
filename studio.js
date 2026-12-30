@@ -1,4 +1,4 @@
-import {beijingTime} from './beijing.js?v=4';
+import {beijingTime} from './beijing.js?v=5';
 // 拂雪 · 四时与四艺。UI controls only; world, audio and each activity have independent owners.
 const weatherLabels={clear:'晴',cloudy:'阴',rain:'雨',snow:'雪',fog:'雾'};
 const seasonLabels={spring:'春',summer:'夏',autumn:'秋',winter:'冬'};

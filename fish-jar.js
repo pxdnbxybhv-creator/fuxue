@@ -250,17 +250,20 @@ export function buildFishJar(scene,options={}){
  const rim=mesh('水润环边',new THREE.TorusGeometry(.465,.0039,6,70),meniscus,root,V(0,.6245,0),new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI/2,0,0)));rim.castShadow=false;rim.renderOrder=6;
  const fishMat=mat('淡水鱼 · 鳞片与鳍',{map:tex('fish-scale.webp',true,false),vertexColors:true,roughness:.54,metalness:.10,side:THREE.DoubleSide});
  const fishBatches=new Map(),fishVisuals=new Map(),matrix=new THREE.Matrix4(),tailMatrix=new THREE.Matrix4(),qBody=new THREE.Quaternion(),qTail=new THREE.Quaternion(),tailOffset=V(),unitY=V(0,1,0),scale=V(),P=V();
+ // Pottery, stones and plants are stationary in vat space; swimming is
+ // expressed through instance matrices, not Object3D transform churn.
+ root.traverse(o=>{if(o!==root){o.updateMatrix();o.matrixAutoUpdate=false;}});
  function batch(id){
    const key=SPECIES[id]?id:'crucian';if(fishBatches.has(key))return fishBatches.get(key);
    const spec=SPECIES[key],bg=fishGeometry(spec),tg=fishGeometry(spec,true);
    ownedGeometry.push(bg,tg);
    const bodies=new THREE.InstancedMesh(bg,fishMat,FISH_JAR_CAPACITY),tails=new THREE.InstancedMesh(tg,fishMat,FISH_JAR_CAPACITY);
-   for(const m of [bodies,tails]){m.count=0;m.castShadow=false;m.receiveShadow=false;m.frustumCulled=true;m.boundingSphere=new THREE.Sphere(V(0,.43,0),.59);m.boundingBox=new THREE.Box3(V(-.54,.08,-.54),V(.54,.68,.54));m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);root.add(m)}
+   for(const m of [bodies,tails]){m.count=0;m.castShadow=false;m.receiveShadow=false;m.frustumCulled=true;m.boundingSphere=new THREE.Sphere(V(0,.43,0),.59);m.boundingBox=new THREE.Box3(V(-.54,.08,-.54),V(.54,.68,.54));m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);m.updateMatrix();m.matrixAutoUpdate=false;root.add(m)}
    bodies.name=spec.name+'·鱼身';tails.name=spec.name+'·可摆动尾鳍';
-   const b={bodies,tails,key};fishBatches.set(key,b);return b;
+   const b={bodies,tails,key,used:0};fishBatches.set(key,b);return b;
  }
  let snapshot=normalizeSnapshot(options.snapshot??life?.getSnapshot?.('fishJar')),quality='auto',opened=false,disposed=false;
- let simTime=0,acc=0,feeding=0,lastEnvKey='',nearby=false,ticks=0,dialog=null,lastFocus=null,confirmRelease=null,visibleFish=true;
+ let simTime=0,acc=0,feedUntil=0,lastEnvHour=NaN,lastEnvDate='',lastWaterDate='',nearby=false,ticks=0,dialog=null,lastFocus=null,confirmRelease=null,visibleFish=true;
  let careClock=beijingClock(life),clockChecked=Date.now();const facing=V(),toward=V();
  function clockNow(force=false){const now=Date.now();if(force||now-clockChecked>3000){if(force)life?.syncCalendar?.();clockChecked=now;careClock=beijingClock(life)}return careClock}
  function visual(f){
@@ -273,11 +276,11 @@ export function buildFishJar(scene,options={}){
    v={id:f.id,key,len,sc,a:h2*TAU,depth:.115+.125*h3,rad:clamp(.15+h*.15,.12,maxR),maxR,spd:(.34+.40*hash(f.id+'spd'))*(h3>.5?1:-1),phase:h*TAU};
    fishVisuals.set(f.id,v);return v;
  }
- function updateTransforms(dt=0,force=false){
-   const count=new Map();
+ function updateTransforms(dt=0,feed=0){
+   for(const b of fishBatches.values())b.used=0;
    for(const f of snapshot.fish){
-     const v=visual(f),b=batch(v.key),idx=count.get(v.key)||0;count.set(v.key,idx+1);
-     const feed=feeding>0?clamp(feeding/8,0,1):0,spd=v.spd*(1+feed*.28);
+     const v=visual(f),b=batch(v.key),idx=b.used++;
+     const spd=v.spd*(1+feed*.28);
      v.a+=dt*spd;
      const phase=v.phase,theta=v.a,r=clamp(v.rad+.034*Math.sin(theta*2+phase)-feed*.028,.11,v.maxR);
      const x=r*Math.cos(theta),z=r*.88*Math.sin(theta)+.023*Math.sin(theta*3+phase),y=.624-v.depth+.023*Math.sin(theta*1.3+phase)+.031*feed;
@@ -289,9 +292,9 @@ export function buildFishJar(scene,options={}){
      qTail.setFromAxisAngle(unitY,.29*Math.sin(simTime*(6.1+2.7*Math.abs(v.spd))+phase));qTail.premultiply(qBody);
      tailMatrix.compose(tailOffset,qTail,scale);b.tails.setMatrixAt(idx,tailMatrix);
    }
-   for(const [k,b]of fishBatches){const n=count.get(k)||0;for(const m of [b.bodies,b.tails]){m.count=n;m.visible=n>0&&visibleFish;m.instanceMatrix.needsUpdate=true;}}
+   for(const b of fishBatches.values()){const n=b.used;for(const m of [b.bodies,b.tails]){m.count=n;m.visible=n>0&&visibleFish;if(n)m.instanceMatrix.needsUpdate=true;}}
  }
- function rebuild(){const ids=new Set(snapshot.fish.map(f=>f.id));for(const id of fishVisuals.keys())if(!ids.has(id))fishVisuals.delete(id);updateTransforms(0,true);}
+ function rebuild(){const ids=new Set(snapshot.fish.map(f=>f.id));for(const id of fishVisuals.keys())if(!ids.has(id))fishVisuals.delete(id);updateTransforms(0,clamp((feedUntil-performance.now())/8000,0,1));}
  rebuild();
  function getSnapshot(){return clone(snapshot)}
  function loadSnapshot(s,{persist=false}={}){
@@ -299,7 +302,7 @@ export function buildFishJar(scene,options={}){
    // Persist first; if the host rejects the snapshot, don't expose an
    // uncommitted fish or a duplicate inventory receipt.
    if(persist){try{if(onChange(clone(next))===false)return false}catch{return false}}
-   snapshot=next;lastEnvKey='';rebuild();if(opened)renderDialog();return true;
+   snapshot=next;lastEnvHour=NaN;rebuild();if(opened)renderDialog();return true;
  }
  function hasFish(id){return snapshot.fish.some(f=>f.id===id)}
  function canKeep(c){const f=fishRecord(c);return !!f&&(hasFish(f.id)||snapshot.fish.length<FISH_JAR_CAPACITY)}
@@ -331,7 +334,7 @@ export function buildFishJar(scene,options={}){
  function feed(){
    const c=clockNow(true);if(!snapshot.fish.length){notify('缸中尚无鱼。');return false}
    if(sameDay(snapshot,'fed',c)){notify(TEXT.nofood);return false}
-   const next=getSnapshot();next.fedDay=c.day;next.fedDate=c.date;if(!loadSnapshot(next,{persist:true})){notify('养护记录未保存，请再试一次。');return false}feeding=8;notify('投下少许鱼食，鱼群游近水面。');return true;
+   const next=getSnapshot();next.fedDay=c.day;next.fedDate=c.date;if(!loadSnapshot(next,{persist:true})){notify('养护记录未保存，请再试一次。');return false}feedUntil=performance.now()+8000;notify('投下少许鱼食，鱼群游近水面。');return true;
  }
  function refreshWater(){
    const c=clockNow(true);if(sameDay(snapshot,'water',c)){notify(TEXT.nowater);return false}
@@ -340,29 +343,30 @@ export function buildFishJar(scene,options={}){
  function setQuality(q){quality=['low','auto','high','ultra'].includes(q)?q:'auto'}
  function setEnvironment(env={}){
    // Lighting affects water tint only; never affects care or fish-day clock.
-   const hour=Number.isFinite(+env.hour)?+env.hour:12,lighting=Math.max(0,Math.sin(Math.PI*(hour-6)/12));
-   const c=clockNow(),age=snapshot.waterDate?Math.max(0,(Date.parse(c.date)-Date.parse(snapshot.waterDate))/86400000):0;
-   const key=Math.round(lighting*32)+'/'+Math.min(age,6);if(lastEnvKey===key)return;
-   lastEnvKey=key;waterUniforms.daylight.value=.14+lighting*.86;waterUniforms.clarity.value=Math.max(.74,1-.025*Math.min(age,6));
+   const hour=Number.isFinite(+env.hour)?+env.hour:12,c=clockNow();
+   if(hour===lastEnvHour&&c.date===lastEnvDate&&snapshot.waterDate===lastWaterDate)return;
+   lastEnvHour=hour;lastEnvDate=c.date;lastWaterDate=snapshot.waterDate;
+   const lighting=Math.max(0,Math.sin(Math.PI*(hour-6)/12)),age=snapshot.waterDate?Math.max(0,(Date.parse(c.date)-Date.parse(snapshot.waterDate))/86400000):0;
+   waterUniforms.daylight.value=.14+lighting*.86;waterUniforms.clarity.value=Math.max(.74,1-.025*Math.min(age,6));
  }
  function update(dt=.016,camera,env){
    if(disposed)return;
    const cp=camera?.position??camera;
-   const dist=cp&&Number.isFinite(cp.x)?Math.hypot(cp.x-root.position.x,cp.z-root.position.z):Infinity;
-   let facingJar=true;if(!opened&&dist>1.65&&dist<8&&camera?.getWorldDirection){camera.getWorldDirection(facing);toward.set(root.position.x-cp.x,root.position.y+.48-cp.y,root.position.z-cp.z).normalize();facingJar=facing.dot(toward)>-.09}
-   nearby=opened||(dist<(quality==='low'?5.5:7.5)&&facingJar);
+   const d2=cp&&Number.isFinite(cp.x)?(cp.x-root.position.x)**2+(cp.z-root.position.z)**2:Infinity;
+   let facingJar=true;if(!opened&&d2>1.65**2&&d2<64&&camera?.getWorldDirection){camera.getWorldDirection(facing);toward.set(root.position.x-cp.x,root.position.y+.48-cp.y,root.position.z-cp.z).normalize();facingJar=facing.dot(toward)>-.09}
+   nearby=opened||(d2<(quality==='low'?5.5:7.5)**2&&facingJar);
    // Dynamic instance bounds cover the entire vat. Frustum culling works
    // even when fish move, and far-away fish don't spend hidden draw calls.
-   const show=opened||dist<(quality==='low'?5.5:quality==='high'||quality==='ultra'?12:8);
+   const show=opened||d2<(quality==='low'?5.5:quality==='high'||quality==='ultra'?12:8)**2;
    if(show!==visibleFish){visibleFish=show;for(const b of fishBatches.values())for(const m of [b.bodies,b.tails])m.visible=visibleFish&&m.count>0}
    if(!nearby){acc=0;return}
    const frame=clamp(Number(dt)||0,0,.12);acc+=frame;
    const step=quality==='low'?.12:quality==='ultra'?.045:.075;
    if(acc<step)return;
-   const elapsed=Math.min(acc,.18);acc=0;simTime+=elapsed;feeding=Math.max(0,feeding-elapsed);
+   const elapsed=Math.min(acc,.18);acc=0;simTime+=elapsed;const feed=clamp((feedUntil-performance.now())/8000,0,1);
    if(env)setEnvironment(env);
-   waterUniforms.clock.value=simTime;waterUniforms.ripple.value=feeding>0?.72:0;
-   if(snapshot.fish.length)updateTransforms(elapsed);
+   waterUniforms.clock.value=simTime;waterUniforms.ripple.value=feed>0?.72:0;
+   if(snapshot.fish.length)updateTransforms(elapsed,feed);
    ticks++;
  }
  // A compact paper-like panel: no persistent canvas animation, no fake daily
@@ -371,7 +375,7 @@ export function buildFishJar(scene,options={}){
  function button(text,handler,cls='fxjar-btn'){const b=el('button',cls,text);b.type='button';b.onclick=handler;return b}
  function ensureDialog(){
    if(dialog||typeof document==='undefined')return;
-   if(!document.querySelector('link[data-fx-fishjar]')){const css=document.createElement('link');css.rel='stylesheet';css.href=new URL('./fish-jar.css?v=4',import.meta.url).href;css.dataset.fxFishjar='';document.head.append(css)}
+   if(!document.querySelector('link[data-fx-fishjar]')){const css=document.createElement('link');css.rel='stylesheet';css.href=new URL('./fish-jar.css?v=5',import.meta.url).href;css.dataset.fxFishjar='';document.head.append(css)}
    dialog=el('dialog','fxjar');dialog.setAttribute('aria-labelledby','fxjar-title');document.body.append(dialog);
    dialog.addEventListener('cancel',e=>{e.preventDefault();close()});
    dialog.addEventListener('close',()=>{if(opened)close()});

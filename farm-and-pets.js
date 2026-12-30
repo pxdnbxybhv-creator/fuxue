@@ -26,8 +26,8 @@ function tex(c,color=true){const t=new THREE.CanvasTexture(c);if(color)t.colorSp
 function soilTexture(){const c=canvas(512,512),x=c.getContext('2d'),r=rand(8437);x.fillStyle='#63503a';x.fillRect(0,0,512,512);for(let i=0;i<14500;i++){const a=r()*512,b=r()*512,w=.7+r()*4.5,h=.7+r()*2.8;x.fillStyle=i%3===0?'#b6a08025':i%3===1?'#342b2235':'#80664750';x.beginPath();x.ellipse(a,b,w,h,r()*Math.PI,0,TAU);x.fill()}for(let i=0;i<190;i++){const a=r()*512,b=r()*512,q=1+r()*4;x.fillStyle='#2d251b55';x.fillRect(a,b,q,q*.45);x.fillStyle='#b1a18655';x.fillRect(a,b-1,q,.7)}return tex(c)}
 function woodTexture(){const c=canvas(512,128),x=c.getContext('2d'),r=rand(2332);x.fillStyle='#847054';x.fillRect(0,0,512,128);for(let i=0;i<250;i++){let y=r()*128;x.strokeStyle=i%2?'#b3a08155':'#40352430';x.lineWidth=.4+r()*1.65;x.beginPath();x.moveTo(0,y);x.bezierCurveTo(170,y+r()*3,340,y-r()*5,512,y+r()*2);x.stroke()}return tex(c)}
 function shadowTexture(){const c=canvas(64,64),x=c.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'#1f211b80');g.addColorStop(.45,'#24271e4d');g.addColorStop(1,'#24271e00');x.fillStyle=g;x.fillRect(0,0,64,64);return tex(c)}
-function leafGeometry(type='leaf'){
- const p=[],uv=[],indices=[],cols=[],N=12,M=6;const color=new THREE.Color();
+function leafGeometry(type='leaf',N=12,M=6){
+ const p=[],uv=[],indices=[],cols=[];const color=new THREE.Color();
  for(let j=0;j<=N;j++)for(let i=0;i<=M;i++){
   const t=j/N,u=i/M*2-1,w=(type==='grass'?Math.sin(Math.PI*t)**.65*.037:type==='lotus'?Math.sqrt(Math.max(0,1-(t*2-1)**2))*.50:Math.sin(Math.PI*t)**.76*.40);
   const ripple=Math.sin(t*25+u*6)*.012*Math.abs(u),curve=type==='grass'?t*.65-t*t*.38:type==='lotus'?.08*Math.sin(Math.PI*t):t*.48-.50*t*t;
@@ -79,13 +79,20 @@ export async function buildFarmAndPets(scene,options={}){
  const state=()=>life.getState?.()||defaults(),clock=()=>life.getClock?.()||state(),initial=clock(),day=()=>Math.max(1,Math.floor(clock().day||1)),season=()=>seasonOf(clock().season),inv=()=>state().inventory||{},consume=cost=>life.consume?.(cost)===true,add=(items,meta)=>typeof life.add==='function'&&life.add(items,meta)!==false;
  const local=options.snapshot||memory.get('fuxue.farm.v3',{}),plots=[],creatures=[],colliders=[],stations={farm:{position:[.1,1.6,7.85],target:[.05,.15,11.95]},animals:{position:[7.10,1.6,9.35],target:[7.55,.22,12.65]}};
  let seenDay=Number.isInteger(local.seenDay)?Math.min(local.seenDay,day()):day(),seenSeason=seasonOf(local.seenSeason||initial.season),weather='clear',disposed=false,active=null,lastFocus=null,elapsed=0,lastClockCheck=-Infinity;
- const updateStats={frames:0,clockChecks:0,animalSteps:0,morphSteps:0,farSkips:0,plotBuilds:0,soilUpdates:0,saves:0};
+ const updateStats={frames:0,clockChecks:0,animalSteps:0,morphSteps:0,farSkips:0,lodChanges:0,plotBuilds:0,soilUpdates:0,saves:0};
  const soilMap=soilTexture(),leafMap=leafTexture(),woodMap=woodTexture(),shadowMap=shadowTexture(),materials=[],geometries=[];
  const mat=o=>{const m=new THREE.MeshStandardMaterial(o);materials.push(m);return m};
  const geo=g=>{geometries.push(g);return g};
  const soilSide=mat({map:soilMap,color:0x60513e,roughness:1}),wood=mat({map:woodMap,color:0x948363,roughness:.95}),darkWood=mat({map:woodMap,color:0x6b5b48,roughness:.92}),roof=mat({color:0x5b615b,roughness:.87}),ceramic=mat({color:0x798b80,roughness:.43}),eggMat=mat({color:0xeee4cf,roughness:.64}),grainMat=mat({color:0xb69b62,roughness:.92}),straw=mat({color:0xa68a56,roughness:.98});
  const leafGeo=geo(leafGeometry()),grassGeo=geo(leafGeometry('grass')),lotusGeo=geo(new THREE.CircleGeometry(1,28,0,TAU-.17)),sphere=geo(new THREE.SphereGeometry(1,12,8)),stemGeo=geo(new THREE.CylinderGeometry(.007,.010,1,6)),grainGeo=geo(new THREE.SphereGeometry(1,7,5)),boxGeo=geo(new THREE.BoxGeometry(1,1,1)),ringGeo=geo(new THREE.TorusGeometry(1,.1,6,32));
  lotusGeo.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(lotusGeo.attributes.position.count*3).fill(1),3));
+ // Keep every plant, random transform, material, and the longitudinal midrib. At
+ // garden distance the narrow cross-leaf facets occupy less than a pixel.
+ const fineLeafToFar=new Map([[leafGeo,geo(leafGeometry('leaf',6,2))],[grassGeo,geo(leafGeometry('grass',6,2))]]);
+ // Matching conservative local bounds let the instance batch retain its
+ // cached bounds forever; a transition must not loop over hundreds of leaves.
+ for(const [fine,far] of fineLeafToFar){fine.computeBoundingSphere();far.computeBoundingSphere();fine.boundingSphere.union(far.boundingSphere);far.boundingSphere.copy(fine.boundingSphere);fine.computeBoundingBox();far.computeBoundingBox();fine.boundingBox.union(far.boundingBox);far.boundingBox.copy(fine.boundingBox);}
+ let lastLodX=Infinity,lastLodZ=Infinity;
  const shadowMat=new THREE.MeshBasicMaterial({map:shadowMap,transparent:true,depthWrite:false,opacity:.85,polygonOffset:true,polygonOffsetFactor:-1});materials.push(shadowMat);const shadowGeo=geo(new THREE.PlaneGeometry(1,1));
  const cropMats=new Map(),cropMaterials=(id)=>{if(cropMats.has(id))return cropMats.get(id);const crop=FARM_CROPS[id],leaf=mat({color:crop.color,map:leafMap,side:THREE.DoubleSide,vertexColors:true,roughness:.78}),stem=mat({color:0x829457,roughness:.85}),fruit=mat({color:crop.ripe|| (id==='soybean'?0x657d40:id==='lotusRoot'?0xd8a29b:0xd5c29a),roughness:.78}),m={leaf,stem,fruit};cropMats.set(id,m);return m};
  function mesh(parent,g,m,x,y,z,sx=1,sy=1,sz=1){const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
@@ -106,13 +113,13 @@ export async function buildFarmAndPets(scene,options={}){
   const old=Array.isArray(local.plots)?local.plots.find(a=>a.id===id):null,seed=i===0||i===3||i===5?initialCrops[(i===0?0:i===3?1:2)%initialCrops.length]:null;
   const crop=old&&Object.prototype.hasOwnProperty.call(old,'crop')?(FARM_CROPS[old.crop]?old.crop:null):seed;
   let age=old&&Number.isFinite(old.age)?clamp(old.age,0,crop?FARM_CROPS[crop].days:0):crop?(i===5?FARM_CROPS[crop].days:i===3?1:0):0;
-  const p={id,i,x,y,z,g,topMat,cropGroup,puddle,crop,age,watered:!!old?.watered,watering:0,drops:null};plots.push(p);renderPlot(p);return p
+  const p={id,i,x,y,z,g,topMat,cropGroup,puddle,farLeaf:false,leafLayer:null,crop,age,watered:!!old?.watered,watering:0,drops:null};plots.push(p);renderPlot(p);return p
  }
- function layer(parent,g,m,transforms){if(!transforms.length)return;const o=new THREE.InstancedMesh(g,m,transforms.length),d=new THREE.Object3D();transforms.forEach((a,i)=>{d.position.set(a[0],a[1],a[2]);d.rotation.set(a[3]||0,a[4]||0,a[5]||0,'YXZ');d.scale.set(a[6]??1,a[7]??1,a[8]??1);d.updateMatrix();o.setMatrixAt(i,d.matrix);if(a[9])o.setColorAt(i,new THREE.Color(a[9]))});o.castShadow=true;o.receiveShadow=true;o.updateMatrix();o.matrixAutoUpdate=false;parent.add(o)}
+ function layer(parent,g,m,transforms){if(!transforms.length)return;const o=new THREE.InstancedMesh(g,m,transforms.length),d=new THREE.Object3D();transforms.forEach((a,i)=>{d.position.set(a[0],a[1],a[2]);d.rotation.set(a[3]||0,a[4]||0,a[5]||0,'YXZ');d.scale.set(a[6]??1,a[7]??1,a[8]??1);d.updateMatrix();o.setMatrixAt(i,d.matrix);if(a[9])o.setColorAt(i,new THREE.Color(a[9]))});o.castShadow=true;o.receiveShadow=true;o.updateMatrix();o.matrixAutoUpdate=false;parent.add(o);return o}
  function stemTransform(a,b,r=.9){const p=v(...a),q=v(...b),d=q.clone().sub(p),m=p.add(q).multiplyScalar(.5),rot=new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(v(0,1,0),d.clone().normalize()),'YXZ');return [m.x,m.y,m.z,rot.x,rot.y,rot.z,r,d.length(),r]}
  function updateSoil(p){updateStats.soilUpdates++;p.topMat.color.set(p.watered?0xa18b70:0xd6c8b4);p.topMat.roughness=p.watered?.78:.98;p.puddle.visible=!!p.crop&&['rice','lotusRoot'].includes(p.crop)&&(p.watered||p.age>0);}
  function renderPlot(p){
-  updateStats.plotBuilds++;for(const o of p.cropGroup.children)o.dispose?.();p.cropGroup.clear();updateSoil(p);if(!p.crop)return;
+  updateStats.plotBuilds++;for(const o of p.cropGroup.children)o.dispose?.();p.cropGroup.clear();p.leafLayer=null;updateSoil(p);if(!p.crop)return;
   const crop=FARM_CROPS[p.crop],m=cropMaterials(p.crop),progress=clamp((p.age+.25)/(crop.days+.25),.13,1),r=rand(923+p.i*301+Object.keys(FARM_CROPS).indexOf(p.crop)*31),leaves=[],stems=[],fruit=[],mature=p.age>=crop.days;
   const plants=crop.kind==='grass'?[[5,5]]:crop.kind==='lotus'?[[3,3]]:crop.kind==='vine'?[[3,3]]:[[4,3]];
   const [nx,nz]=plants[0];for(let u=0;u<nx;u++)for(let q=0;q<nz;q++){
@@ -140,7 +147,8 @@ export async function buildFarmAndPets(scene,options={}){
   }
   // Cabbage has a pale tight central heart; broad outer leaves remain curved.
   if(crop.kind==='cabbage'&&progress>.45){for(let u=0;u<nx;u++)for(let q=0;q<nz;q++){let x=(u/(nx-1)-.5)*(plotW-.36),z=(q/(nz-1)-.5)*(plotD-.34);fruit.push([x,.06+.043*progress,z,0,0,0,.065*progress,.078*progress,.065*progress])}}
-  layer(p.cropGroup,crop.kind==='grass'?grassGeo:crop.kind==='lotus'?lotusGeo:leafGeo,m.leaf,leaves);
+  p.fineLeaf=crop.kind==='grass'?grassGeo:crop.kind==='lotus'?lotusGeo:leafGeo;
+  p.leafLayer=layer(p.cropGroup,p.farLeaf?(fineLeafToFar.get(p.fineLeaf)||p.fineLeaf):p.fineLeaf,m.leaf,leaves);
   layer(p.cropGroup,stemGeo,m.stem,stems);layer(p.cropGroup,crop.kind==='grass'?grainGeo:sphere,m.fruit,fruit)
  }
  for(let i=0;i<6;i++)setupPlot(i);
@@ -256,6 +264,21 @@ export async function buildFarmAndPets(scene,options={}){
  }
  function validTarget(a,x,z){if(x<animalZone.minX||x>animalZone.maxX||z<animalZone.minZ||z>animalZone.maxZ)return false;if(Math.abs(x-coopX)<.82&&Math.abs(z-coopZ)<.68)return false;if(Math.hypot((x-pondX)*1.0,(z-pondZ)*1.3)<.82)return false;for(const b of creatures)if(b!==a&&Math.hypot(x-b.g.position.x,z-b.g.position.z)<.30)return false;return true}
  function choose(a){for(let j=0;j<12;j++){const x=animalZone.minX+Math.random()*(animalZone.maxX-animalZone.minX),z=animalZone.minZ+Math.random()*(animalZone.maxZ-animalZone.minZ);if(validTarget(a,x,z)){a.target.set(x,0,z);a.activity='walk';a.timer=6+Math.random()*9;return}}a.activity='idle';a.timer=2+Math.random()*3}
+ // Pure camera rotation never changes this LOD. Update only on actual translation;
+ // the overlapping bands avoid geometry swaps at a boundary. The full mesh is
+ // always used at planting/inspection range; this is entirely visual.
+ function updateLeafRange(cam){
+  if(!cam||((cam.x-lastLodX)**2+(cam.z-lastLodZ)**2)<.25)return;
+  lastLodX=cam.x;lastLodZ=cam.z;
+  for(const p of plots){
+   const far=(cam.x-p.x)**2+(cam.z-p.z)**2>(p.farLeaf?12:15)**2;
+   if(far===p.farLeaf)continue;p.farLeaf=far;
+   if(!p.leafLayer||!fineLeafToFar.has(p.fineLeaf))continue;
+   p.leafLayer.geometry=far?fineLeafToFar.get(p.fineLeaf):p.fineLeaf;
+   updateStats.lodChanges++;
+  }
+ }
+ const feedBowls=Object.values(bowls);
  function update(dt,camera,environment={}){
   if(disposed)return;updateStats.frames++;environment=environment||{};const explicit=dt===0;dt=clamp(Number.isFinite(dt)?dt:.016,0,.175);elapsed+=dt;
   weather=environment.weather||environment.env?.weather||weather;
@@ -264,8 +287,8 @@ export async function buildFarmAndPets(scene,options={}){
   const now=performance.now();if(explicit||now-lastClockCheck>=900){lastClockCheck=now;updateStats.clockChecks++;const c=clock();if(c.day>seenDay)syncDays(c);}
   if(dt===0)return;
   for(let i=droplets.length-1;i>=0;i--){const d=droplets[i];d.t-=dt;d.vy-=dt*1.7;d.o.position.y+=d.vy*dt;if(d.t<=0){root.remove(d.o);droplets.splice(i,1)}}
-  for(const b of Object.values(bowls)){if(b.visible>0){b.visible-=dt;b.gr.visible=b.visible>0}}
-  const cam=camera?.position;
+  for(const b of feedBowls){if(b.visible>0){b.visible-=dt;b.gr.visible=b.visible>0}}
+  const cam=camera?.position;updateLeafRange(cam);
   for(const a of creatures){
    const g=a.g,p=g.position,d2=cam?(p.x-cam.x)**2+(p.z-cam.z)**2:0,lod=d2<12**2?'near':d2<24**2?'middle':'far';
    const interval=lod==='near'?1/34:lod==='middle'?1/9:1/2.8;a.accum+=dt;

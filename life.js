@@ -1,5 +1,5 @@
 // Shared inventory, game dates tied to monotonic Beijing civil days, local-only.
-import {beijingTime} from './beijing.js?v=4';
+import {beijingTime} from './beijing.js?v=5';
 const KEY='fuxue.life.v3',ORDER=['spring','summer','autumn','winter'],clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
 const starter={rice:12,wheat:7,fish:3,egg:5,bokchoy:9,soybean:4,cabbage:5,bambooShoot:3,lotusRoot:4,mushroom:5,sweetPotato:4,teaLeaf:4,scallion:4,pumpkin:4,carrot:4};
 for(const crop of ['rice','wheat','bokchoy','cabbage','sweetPotato','soybean','lotusRoot','teaLeaf','mushroom'])starter['seed-'+crop]=3;

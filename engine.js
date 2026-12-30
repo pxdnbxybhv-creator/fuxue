@@ -1,9 +1,10 @@
 // 拂雪 V3 · 江南四时，a quiet first-person camera across the estate.
 // Scene coordinates and all velocities are in metres and seconds.
 import * as THREE from 'three';
-import { createWorldNavigation } from './world-navigation.js?v=4';
-import { createSkyEnvironment } from './sky-environment.js?v=4';
-import { createCandle } from './candle.js?v=4';
+import { createPaintClock, createScaleGovernor, MOTION_HZ } from './frame-pacing.js?v=5';
+import { createWorldNavigation } from './world-navigation.js?v=5';
+import { createSkyEnvironment } from './sky-environment.js?v=5';
+import { createCandle } from './candle.js?v=5';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const EYE = 1.58, BODY = .19, STEP=1/60;
@@ -116,7 +117,8 @@ const vec = (v, fallback) => v?.isVector3 ? v.clone() :
 // No full-city lighting loop or shader recompile just because a time slider moved.
 function createLightBudget(scene){
   const root=new THREE.Group();root.name='附近光源 · 固定着色预算';scene.add(root);
-  const pointSlots=[],spotSlots=[],sources=[];let profile='',stamp=0,pointCount=0,spotCount=0;
+  const pointSlots=[],spotSlots=[],sources=[],p=[],s=[];let profile='',stamp=-Infinity,pointCount=0,spotCount=0,assignments=0,lampDirty=false;
+  const byScore=(a,b)=>b.score-a.score;
   const cameraP=new THREE.Vector3(),eyeLast=new THREE.Vector3(Infinity,Infinity,Infinity);
   for(let i=0;i<8;i++){
     const l=new THREE.PointLight(0xffffff,0,1,2);l.userData.fxSlot=true;l.visible=false;root.add(l);pointSlots.push(l);
@@ -128,24 +130,31 @@ function createLightBudget(scene){
     // Restore previous logical visibility only while scanning; module states still
     // own source intensities. The carried candle is a dedicated real source.
     for(const o of sources)o.light.visible=o.original;
-    sources.length=0;scene.updateMatrixWorld(true);
+    // getWorldPosition resolves each fixture's ancestor chain. Updating every
+    // prop and descendant of the entire estate here is unnecessary.
+    sources.length=0;
     scene.traverse(o=>{
       if((!o.isPointLight&&!o.isSpotLight)||o.userData.fxSlot||o.name?.includes('单烛'))return;
       const position=new THREE.Vector3(),target=new THREE.Vector3();o.getWorldPosition(position);if(o.isSpotLight)o.target.getWorldPosition(target);
       sources.push({light:o,original:o.visible,position,target,score:0});o.visible=false;
     });
-    stamp=0;
+    stamp=-Infinity;
   }
   function setQuality(q){
     profile=q;const counts={low:[2,2],auto:[3,3],high:[5,4],ultra:[8,5]}[q]||[3,3];
     pointCount=counts[0];spotCount=counts[1];
     pointSlots.forEach((x,i)=>x.visible=i<pointCount);spotSlots.forEach((x,i)=>x.visible=i<spotCount);
-    stamp=0;
+    stamp=-Infinity;
   }
   function update(camera,zoneAt,force=false){
     const now=performance.now();cameraP.copy(camera.position);
-    if(!force&&now-stamp<175&&eyeLast.distanceToSquared(cameraP)<.42*.42)return;
-    stamp=now;eyeLast.copy(cameraP);const zone=zoneAt(cameraP.x,cameraP.z),p=[],s=[];
+    const distance=eyeLast.distanceToSquared(cameraP),age=now-stamp;
+    // World-space fixtures are independent of the viewer's yaw. While turning
+    // in place only poll infrequently for externally animated lamps; meaningful
+    // scene, quality and cooking changes request a fresh assignment explicitly.
+    if(!force&&distance<4&&(age<150||(distance<.30*.30&&!lampDirty&&age<850)))return;
+    assignments++;lampDirty=false;stamp=now;eyeLast.copy(cameraP);const zone=zoneAt(cameraP.x,cameraP.z);
+    p.length=s.length=0;
     for(const o of sources){
       const l=o.light;if(l.intensity<.0003)continue;
       // Logical sources may be grouped under an invisible, culled outbuilding.
@@ -157,7 +166,7 @@ function createLightBudget(scene){
       o.score=l.intensity/(d+.45)*(same?1:.22);
       (l.isSpotLight?s:p).push(o);
     }
-    p.sort((a,b)=>b.score-a.score);s.sort((a,b)=>b.score-a.score);
+    p.sort(byScore);s.sort(byScore);
     function copy(list,slots,count){
       for(let i=0;i<count;i++){
         const slot=slots[i],o=list[i];if(!o){slot.intensity=0;continue;}
@@ -168,7 +177,7 @@ function createLightBudget(scene){
     copy(p,pointSlots,pointCount);copy(s,spotSlots,spotCount);
   }
   function dispose(){root.removeFromParent();for(const o of sources)o.light.visible=o.original;sources.length=0;}
-  return {refresh,setQuality,update,dispose,diagnostics:()=>({logical:sources.length,pointSlots:pointCount,spotSlots:spotCount,profile})};
+  return {refresh,setQuality,update,markChanged:()=>{lampDirty=true;},dispose,diagnostics:()=>({logical:sources.length,pointSlots:pointCount,spotSlots:spotCount,profile,assignments})};
 }
 
 function makeLights(scene, renderer, coarse) {
@@ -306,7 +315,8 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
   const textureLimit=Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)||4096,renderer.capabilities.maxTextureSize||4096);
   renderer.userData={...(renderer.userData||{}),fxQuality:'auto'};
   renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=exposure;
-  const scene=new THREE.Scene();scene.background=new THREE.Color(0xaaa697);
+  const scene=new THREE.Scene();scene.updateMatrix();scene.matrixAutoUpdate=false; // stationary root; children's transforms still update normally
+  scene.background=new THREE.Color(0xaaa697);
   const camera=new THREE.PerspectiveCamera(50,1,.035,115);camera.rotation.order='YXZ';scene.add(camera);
   camera.position.set(...ORIGIN);camera.lookAt(...SUBJECT);
   const lights=makeLights(scene,renderer,coarse), {sun}=lights;
@@ -351,8 +361,10 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
   let placementHandler=null,hoverEnabled=true,overlayMode='world',balancedDirect=false;
   const lightBudget=createLightBudget(scene);
   let reflectRevision=0,appliedReflection='',lastEnvChange=0,envShadowAt=0,envCalls=0;
-  let perfMoving=false,viewChangedAt=0,lastShadowFocusAt=0,lastPerfT=0,lastAdaptAt=0,adaptive=true,stable=0,bad=0;
-  let statsPaintMs=0,statsInterval=0,statsGpuMs=0,gpuSampleAt=0,warmupSubmitMax=0,lastRenderedTime=0,statsPaints=0,statsMotionPaints=0,reallocations=0,prepared=false;
+  let perfMoving=false,viewChangedAt=0,lastShadowFocusAt=0,adaptive=true;
+  let statsPaintMs=0,statsInterval=0,statsGpuMs=0,gpuSampleAt=0,warmupSubmitMax=0,statsPaints=0,statsMotionPaints=0,reallocations=0,prepared=false;
+  const paintClock=createPaintClock(),scaleGovernor=createScaleGovernor(),facing=new THREE.Vector3();
+  let previousMotion=false,candleLit=false;
   let gpuQuery=null,gpuExt=null;try{gpuExt=gl.getExtension('EXT_disjoint_timer_query_webgl2');}catch{}
 
   // The walking body lives in metres, separate from the displayed,
@@ -364,6 +376,26 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
   let arrival=null,pathGoal=null,stallTimer=0,replans=0,navSettling=false,restState=null;
   const navOptions={lookSensitivity:.78,walkSpeed:1.62,headBob:false,moveZone:.43,fov:50,instantStop:true};
   const pointers=new Map();let moveId=null,lookId=null;
+  // The canvas fills its stage. Update CSS-pixel input metrics only on resize or
+  // gesture start, never after another finger has just moved the joystick.
+  const inputView={left:0,top:0,radius:40,look:0};
+  function cacheInputView(r){
+    const short=Math.min(r.width,r.height);
+    inputView.left=r.left;inputView.top=r.top;
+    inputView.radius=clamp(short*.087,40,68);inputView.look=2.8/Math.max(300,short);
+  }
+  let lookPending=false,stickPending=false,stickShown=false,ringX=0,ringY=0,knobX=0,knobY=0;
+  function flushLook(){
+    if(!lookPending)return;
+    lookPending=false;camera.rotation.set(pitch,yaw,0,'YXZ');
+  }
+  function flushStick(){
+    if(!stickPending)return;
+    stickPending=false;
+    if(!stickShown){stickShown=true;nav.dataset.active='';nav.style.left='0';nav.style.top='0';nav.style.bottom='auto';}
+    nav.style.transform='translate3d('+ringX+'px,'+ringY+'px,0) translate(-50%,-50%)';
+    dot.style.transform='translate('+knobX+'px,'+knobY+'px)';
+  }
   const syncBody=()=>{body.copy(camera.position);body.y-=bob;prevBody.copy(body);
     yaw=camera.rotation.y;pitch=camera.rotation.x;vel.set(0,0);acc=0;bob=0;escape=null;path=[];arrival=null;pathGoal=null;stallTimer=0;navSettling=false;};
   const cancelTransition=()=>{if(transition){transition=null;syncBody();}};
@@ -383,7 +415,7 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
   function getPerformance(){return {renderPath:floatRT?(quality==='auto'?'balanced-2x-resolve':'float16+resolve'):'direct-sdr',balancedDirect,overlayMode,adaptive,scale:autoScale,
     meanSubmitMs:+statsPaintMs.toFixed(2),meanPaintIntervalMs:+statsInterval.toFixed(2),meanGpuMs:+statsGpuMs.toFixed(2),gpuSampleAgeMs:gpuSampleAt?Math.round(performance.now()-gpuSampleAt):null,warmupMaxSubmitMs:+warmupSubmitMax.toFixed(2),
     paintedFrames:statsPaints,motionFrames:statsMotionPaints,environmentChanges:envCalls,framebufferReallocations:reallocations,
-    moving:perfMoving,lightBudget:lightBudget.diagnostics()};}
+    moving:perfMoving,motionTargetHz:MOTION_HZ,lightBudget:lightBudget.diagnostics()};}
   function getDiagnostics(){
     return {mode:bridge?.valid?'HDR extended':floatRT?'HDR → SDR':'SDR',HDRScene:!!floatRT,
       nativeHDR:!!bridge?.valid,hdrDisplay:hdrScreen.matches,webgpu:!!navigator.gpu,hdrReason:bridgeReason,
@@ -391,7 +423,7 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
       ...renderStats,shadows:renderer.shadowMap.enabled,renderer:'WebGL2'};
   }
   function syncSize(){
-    const rect=parent.getBoundingClientRect();
+    const rect=parent.getBoundingClientRect();cacheInputView(rect);
     const W=Math.max(1,Math.round(rect.width)),H=Math.max(1,Math.round(rect.height));
     const baseDpr=devicePixelRatio||1,superScale=renderScale??(quality==='ultra'?1.08:1);
     const cap=quality==='ultra'?baseDpr*superScale:quality==='high'?baseDpr*(renderScale??1):quality==='low'?Math.min(.92,baseDpr):Math.min(baseDpr,1.12);
@@ -428,19 +460,20 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     return 'outdoors';
   }
   const zoneCenters={hall:[0,1.5,0],bedroom:[6.9,1.45,-.85],kitchen:[7.2,1.42,5.85]};
+  const aim=new THREE.Vector3(),right=new THREE.Vector3(),up=new THREE.Vector3(),vertical=new THREE.Vector3(0,1,0);
   function updateShadowFocus(force=false){
     if(!sun.castShadow||!renderer.shadowMap.enabled)return;
-    const now=performance.now();if(!force&&now-lastShadowFocusAt<(perfMoving?720:300))return;
-    const zone=zoneAt(camera.position.x,camera.position.z),out=zone==='outdoors';
+    const {x,z}=camera.position,zone=zoneAt(x,z),out=zone==='outdoors';
+    const now=performance.now();if(!force&&zone===shadowZone&&now-lastShadowFocusAt<(perfMoving?720:300))return;
     const half=out?(quality==='ultra'?16.2:quality==='high'?13.5:11.2):zone==='hall'?7.0:6.0;
-    let aim;
-    if(out){const dir=new THREE.Vector3();camera.getWorldDirection(dir);aim=new THREE.Vector3(camera.position.x+dir.x*2.4,Math.max(.2,floorAt(camera.position.x,camera.position.z)+.5),camera.position.z+dir.z*2.4);}
-    else aim=new THREE.Vector3(...zoneCenters[zone]);
-    if(!force&&zone===shadowZone&&half===shadowHalf&&shadowFocus.distanceToSquared(aim)<.72*.72)return;
-    // Snap orthographic camera to shadow-map texel centres in sun space. Nearby
-    // static fine shadows don't shimmer when the traveller crosses outdoor tiles.
-    const right=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),solarDir).normalize();
-    const up=new THREE.Vector3().crossVectors(solarDir,right).normalize();
+    if(!force&&zone===shadowZone&&half===shadowHalf){
+      // An orthographic sun map covers all directions. Rotating the eye in place
+      // must not rerasterize the estate; translate only after a small deadband.
+      if(!out||(x-shadowFocus.x)**2+(z-shadowFocus.z)**2<(half*.16)**2)return;
+    }
+    if(out)aim.set(x,Math.max(.2,floorAt(x,z)+.5),z);else aim.fromArray(zoneCenters[zone]);
+    // Snap orthographic camera to shadow-map texel centres in sun space.
+    right.crossVectors(vertical,solarDir).normalize();up.crossVectors(solarDir,right).normalize();
     const texel=2*half/Math.max(512,sun.shadow.mapSize.x);
     if(right.lengthSq()>.1&&up.lengthSq()>.1){
       const r=aim.dot(right),u=aim.dot(up);aim.addScaledVector(right,Math.round(r/texel)*texel-r).addScaledVector(up,Math.round(u/texel)*texel-u);
@@ -454,8 +487,9 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
   function updateReflection(force=false){
     const zone=zoneAt(camera.position.x,camera.position.z),isOutdoor=zone==='outdoors';
     const changed=zone!==indoorZone||isOutdoor!==outdoorActive;indoorZone=zone;outdoorActive=isOutdoor;
-    const key=zone+'|'+quality+'|'+reflectRevision;
-    if(!force&&!changed&&key===appliedReflection)return;appliedReflection=key;
+    // Environment and quality changes bump reflectRevision; the common render
+    // path needs no composite string, new texture, or prefilter work.
+    if(!force&&!changed&&reflectRevision===appliedReflection)return;appliedReflection=reflectRevision;
     // Static, already-prefiltered maps: no render-to-cube or GPU convolution while
     // walking, entering rooms or changing the minute. The low tier omits IBL.
     const real=quality==='low'?null:(isOutdoor?skySystem?.getReflection():skySystem?.getIndoorReflection(envKey));
@@ -471,7 +505,7 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
       lights.sky.intensity=(quality==='low'?.24:.18)*envState.light*envState.diffuse;
       lights.ceilingBounce.intensity=.035*envState.light;
     }
-    if(changed){envShadowAt=performance.now()+100;wake(150,false);}
+    if(changed)wake(150,false); // Shadow focus already follows zone transitions; do not request a duplicate delayed pass.
   }
   function setEnvironment(next={}){
     const hour=Number.isFinite(Number(next.hour))&&next.hour!==null&&next.hour!==undefined?clamp(Number(next.hour),0,24):envState.hour;
@@ -730,9 +764,9 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     else transition={from:camera.position.clone(),to,qa:camera.quaternion.clone(),qb:ghost.quaternion.clone(),elapsed:0,duration:seconds};
     wake(seconds*1000+300);
   }
-  function hideStick(){sticks.set(0,0);dot.style.transform='';nav.removeAttribute('data-active');nav.style.left='';nav.style.top='';nav.style.bottom='';nav.style.transform='';}
+  function hideStick(){sticks.set(0,0);stickPending=false;if(!stickShown)return;stickShown=false;dot.style.transform='';nav.removeAttribute('data-active');nav.style.left='';nav.style.top='';nav.style.bottom='';nav.style.transform='';}
   function clearInputs(){
-    held.clear();pointers.clear();moveId=lookId=null;hideStick();vel.set(0,0);path=[];escape=null;lastTap=null;acc=0;arrival=null;pathGoal=null;stallTimer=0;
+    flushLook();held.clear();pointers.clear();moveId=lookId=null;hideStick();vel.set(0,0);path=[];escape=null;lastTap=null;acc=0;arrival=null;pathGoal=null;stallTimer=0;
     if(!transition)syncBody();
   }
   function setInputEnabled(value){enabled=!!value;clearInputs();nav.hidden=!enabled;hover.hidden=true;wake(300,true);}
@@ -740,7 +774,8 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
   function setCookingState(snapshot={}){
     const state=snapshot.session||snapshot;
     const heat=Number.isFinite(state.heat)?clamp(state.heat,0,1):0;
-    lights.stoveLamp.intensity=['heat','ready'].includes(state.phase)?heat*.9:0;
+    const intensity=['heat','ready'].includes(state.phase)?heat*.9:0;
+    if(lights.stoveLamp.intensity!==intensity){lights.stoveLamp.intensity=intensity;lightBudget.markChanged();}
     wake(900);
   }
   function setImmersive(value){
@@ -803,6 +838,7 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
 
   function select(x,y,center=false,allowRoute=true,heldTime=0){
     if(!enabled)return;
+    flushLook();
     if(placementHandler?.(x,y,{center})===true){lastTap=null;wake(900,true);return;}
     if(candle?.getState().placing){
       if(!candle.placeFromRay(x,y))signal('candle',{...candle.getState(),message:'请选择近处平稳的桌面或地面'});
@@ -831,28 +867,30 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     if(h){hover.textContent=h.meta.label||h.meta.title||(h.meta.type==='book'?'取阅此书':'细看器物');}
   }
   function updateStick(p,x,y){
-    const rect=parent.getBoundingClientRect(),radius=clamp(Math.min(rect.width,rect.height)*.087,40,68);
+    const radius=inputView.radius;
     let dx=x-p.cx,dy=y-p.cy,dist=Math.hypot(dx,dy);
     if(dist>radius*1.18){const excess=1-radius*1.18/dist;p.cx+=dx*excess;p.cy+=dy*excess;dx=x-p.cx;dy=y-p.cy;dist=Math.hypot(dx,dy);}
     const n=clamp((dist-radius*.11)/(radius*.89),0,1),strength=n*n*(2.2-1.2*n),denom=Math.max(dist,.001);
     sticks.set(dx/denom*strength,dy/denom*strength);
-    nav.dataset.active='';nav.style.left=(p.cx-rect.left)+'px';nav.style.top=(p.cy-rect.top)+'px';nav.style.bottom='auto';nav.style.transform='translate(-50%,-50%)';
+    // Keep the exact floating-stick response for every sample, but only write
+    // its visuals once before a frame. Transforms don't relayout the stage.
     const knob=Math.min(dist,radius*.66)/denom;
-    dot.style.transform='translate('+Math.round(dx*knob)+'px,'+Math.round(dy*knob)+'px)';
+    ringX=p.cx-inputView.left;ringY=p.cy-inputView.top;
+    knobX=Math.round(dx*knob);knobY=Math.round(dy*knob);stickPending=true;
     wake();
   }
   function lookBy(dx,dy,mouse){
     if(transition&&restState)return;
     cancelTransition();
-    const r=glCanvas.getBoundingClientRect(),scale=mouse?.0029:2.8/Math.max(300,Math.min(r.width,r.height));
+    const scale=mouse?.0029:inputView.look;
     yaw-=dx*scale*navOptions.lookSensitivity;
     pitch=clamp(pitch-dy*scale*navOptions.lookSensitivity*(mouse?1:.86),-1.39,1.39);
-    camera.rotation.set(pitch,yaw,0,'YXZ');viewChangedAt=performance.now();
-    hover.hidden=true;wake(170);
+    lookPending=true;viewChangedAt=performance.now();
+    if(!hover.hidden)hover.hidden=true;wake(170);
   }
   listen(glCanvas,'pointerdown',e=>{
     if(!enabled||e.button>2||pointers.has(e.pointerId))return;
-    const mouse=e.pointerType==='mouse',r=glCanvas.getBoundingClientRect();
+    const mouse=e.pointerType==='mouse',r=glCanvas.getBoundingClientRect();cacheInputView(r);
     if(!mouse&&e.isPrimary&&pointers.size){pointers.clear();moveId=lookId=null;hideStick();}
     const left=!mouse&&(e.clientX-r.left)/r.width<navOptions.moveZone;
     let role=left&&moveId===null?'move':lookId===null?'look':null;
@@ -882,7 +920,7 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
   function endPointer(e,cancel){
     const p=pointers.get(e.pointerId);if(!p)return;pointers.delete(e.pointerId);
     if(moveId===e.pointerId){moveId=null;hideStick();if(navOptions.instantStop&&!['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown'].some(c=>held.has(c))&&!path.length){vel.set(0,0);prevBody.copy(body);}}
-    if(lookId===e.pointerId)lookId=null;
+    if(lookId===e.pointerId){flushLook();lookId=null;}
     if(!cancel&&!p.drag&&p.tap&&p.b===0)select(e.clientX,e.clientY,false,true,performance.now()-p.started);
     wake(400);
   }
@@ -908,8 +946,10 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
   });
   listen(window,'keyup',e=>{if(held.delete(e.code)){if(navOptions.instantStop&&!['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown'].some(c=>held.has(c))&&sticks.lengthSq()<.00001&&!path.length){vel.set(0,0);prevBody.copy(body);}wake(450);}});
   listen(window,'blur',()=>clearInputs());
-  listen(document,'visibilitychange',()=>{lastTime=lastPaint=0;clearInputs();if(!document.hidden)wake();});
-  listen(parent,'pointerdown',()=>wake(950,true),{capture:true,passive:true});
+  listen(document,'visibilitychange',()=>{resetClocks();clearInputs();if(!document.hidden)wake();});
+  // Touching the viewport wakes rendering, not world-space shadow maps.
+  // Actual object placement, carried candle and daylight still invalidate them.
+  listen(parent,'pointerdown',()=>wake(950),{capture:true,passive:true});
   listen(glCanvas,'webglcontextlost',e=>{e.preventDefault();lost=true;gpuQuery=null;++hdrToken;if(bridge)dropBridge('图形设备暂时失联');signal('context','lost');});
   listen(glCanvas,'webglcontextrestored',()=>{lost=false;gpuQuery=null;try{gpuExt=gl.getExtension('EXT_disjoint_timer_query_webgl2');}catch{gpuExt=null;}
     testedSample=-1;actualSampleKey='';w=h=0;syncSize();renderer.shadowMap.needsUpdate=true;
@@ -944,7 +984,9 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
         }
       });cachedTextures=[...seen];
     }
-    for(const t of cachedTextures)if(t.image&&t.anisotropy!==anisoLevel){t.anisotropy=anisoLevel;t.needsUpdate=true;}
+    // TextureLoader sets needsUpdate when an image arrives. Configure pending
+    // textures now so the first turn never pays for a second scene-wide scan.
+    for(const t of cachedTextures)if(t.anisotropy!==anisoLevel){t.anisotropy=anisoLevel;if(t.image)t.needsUpdate=true;}
     return anisoLevel;
   }
   function setRenderScale(v){
@@ -955,9 +997,9 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     aaOption=['auto','off','spatial','2x','4x','8x'].includes(v)?v:'auto';
     syncSize();wake();return floatRT?.samples||0;
   }
-  function setAdaptive(value=true){adaptive=!!value;autoScale=1;syncSize();wake(350);return adaptive;}
+  function setAdaptive(value=true){if(adaptive===!!value)return adaptive;adaptive=!!value;autoScale=1;scaleGovernor.resetQuality(performance.now());syncSize();wake(350);return adaptive;}
   function setQuality(v){if(!['auto','high','ultra','low'].includes(v))return;
-    const old=quality;quality=v;balancedDirect=false;
+    const old=quality;quality=v;balancedDirect=false;scaleGovernor.resetQuality(performance.now());
     if(v==='high'||v==='ultra'||(v==='auto'&&floatCapable&&maxMSAA>=2)){
       createFloatPipeline();
     }else if(floatRT){
@@ -978,12 +1020,14 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     renderer.shadowMap.needsUpdate=true;testedSample=-1;actualSampleKey='';w=h=0;syncSize();updateShadowFocus(true);updateReflection(true);
     if(running&&old!==v)setupHDR();wake(450);signal('quality',getDiagnostics());
   }
-  let slow=0,fast=0,dynamicShadowT=0;
+  let dynamicShadowT=0;
+  function resetClocks(){lastTime=lastPaint=0;previousMotion=false;paintClock.reset();scaleGovernor.reset();}
   function loop(t){
     if(!running||disposed)return;frameId=requestAnimationFrame(loop);
-    if(document.hidden||lost){lastTime=0;return;}
+    if(document.hidden||lost){if(lastTime)resetClocks();return;}
     const elapsed=lastTime?(t-lastTime)/1000:1/60;lastTime=t;
     const dt=clamp(elapsed,0,.2);
+    flushLook();flushStick();
     if(transition){
       transition.elapsed+=dt;const a=clamp(transition.elapsed/transition.duration,0,1),u=a*a*(3-2*a);
       camera.position.lerpVectors(transition.from,transition.to,u);camera.quaternion.slerpQuaternions(transition.qa,transition.qb,u);
@@ -994,18 +1038,21 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
       let side=k('KeyD')-k('KeyA')+sticks.x,forward=k('KeyW')+k('ArrowUp')-k('KeyS')-k('ArrowDown')-sticks.y;
       // Gamepad axes are optional. Thumbstick movement and look are independent
       // here too; no cursor capturing or controller requirement.
-      let pad;try{pad=navigator.getGamepads?.()?.find?.(p=>p?.connected&&p.mapping==='standard');}catch{}
-      if(!pad){try{pad=Array.from(navigator.getGamepads?.()||[]).find(p=>p?.connected&&p.mapping==='standard');}catch{}}
+      let pad,padLook=false;
+      try{const pads=navigator.getGamepads?.();for(let i=0;pads&&i<pads.length;i++){
+        if(pads[i]?.connected&&pads[i].mapping==='standard'){pad=pads[i];break;}
+      }}catch{}
       if(pad){
         const axis=(a,b)=>{const r=Math.hypot(a,b),q=clamp((r-.16)/.84,0,1)/Math.max(r,.001);return [a*q,b*q];};
         const [a,b]=axis(pad.axes[0]||0,pad.axes[1]||0),[cx,cy]=axis(pad.axes[2]||0,pad.axes[3]||0);
+        padLook=cx!==0||cy!==0;if(padLook)viewChangedAt=t;
         side+=a;forward-=b;yaw-=cx*dt*2*navOptions.lookSensitivity;pitch=clamp(pitch-cy*dt*1.45*navOptions.lookSensitivity,-1.32,1.32);
       }
       const manual=Math.hypot(side,forward)>.003;
       if(restState){
         if(manual)exitRest();
-        else camera.rotation.set(pitch,yaw,0,'YXZ');
-        if(manual||turn!==0||pad)wake(270);
+        else if(camera.rotation.x!==pitch||camera.rotation.y!==yaw)camera.rotation.set(pitch,yaw,0,'YXZ');
+        if(manual||turn!==0||padLook)wake(270);
       }else{
       if(manual){path=[];arrival=null;pathGoal=null;stallTimer=0;}
       const input=Math.max(1,Math.hypot(side,forward)),speed=navOptions.walkSpeed*(held.has('ShiftLeft')||held.has('ShiftRight')?1.26:1);
@@ -1023,7 +1070,13 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
         }
         if(p){const v=navOptions.walkSpeed*clamp(d/(path.length===1?.42:.24),.18,1);tx=dx/Math.max(d,.001)*v;tz=dz/Math.max(d,.001)*v;}
       }
-      const settling=vel.lengthSq()>.0001||Math.abs(body.y-(floorAt(body.x,body.z)+EYE))>.004&&navSettling;
+      let settling=vel.lengthSq()>.0001;
+      if(!settling&&navSettling&&!manual&&!path.length){
+        // A release can stop velocity before another physics substep. Once the
+        // eye is already at floor height, clear the latch instead of probing
+        // the terrain for every stationary turn until the next walk.
+        settling=navSettling=Math.abs(body.y-(floorAt(body.x,body.z)+EYE))>.004;
+      }
       const moving0=manual||path.length>0||settling||escape;
       if(moving0||Math.abs(bob)>.001)acc=Math.min(.24,acc+dt);else{acc=0;prevBody.copy(body);}
       while(acc>=STEP){
@@ -1056,7 +1109,7 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
       }
       camera.position.copy(prevBody).lerp(body,clamp(acc/STEP,0,1));camera.position.y+=bob;
       const looking=turn!==0||Math.abs(yaw-camera.rotation.y)>.00001||Math.abs(pitch-camera.rotation.x)>.00001;
-      camera.rotation.set(pitch,yaw,0,'YXZ');
+      if(camera.rotation.x!==pitch||camera.rotation.y!==yaw)camera.rotation.set(pitch,yaw,0,'YXZ');
       if(moving0||looking||Math.abs(bob)>.001)wake(270);
       }
     }
@@ -1066,15 +1119,15 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     const moving=!!transition||!!path.length||vel.lengthSq()>.0002||sticks.lengthSq()>.0002||t-viewChangedAt<180||held.size>0;
     perfMoving=moving;renderer.userData.fxMoving=moving;renderer.userData.fxPerfScale=autoScale;camera.userData.fxPerfScale=autoScale;camera.userData.fxMoving=moving;camera.userData.fxQuality=quality;
     const zone=zoneAt(camera.position.x,camera.position.z),outside=zone==='outdoors';
-    const facing=new THREE.Vector3();camera.getWorldDirection(facing);
-    const windowVisible=zone==='hall'&&facing.x<-.30;
+    const windowVisible=zone==='hall'&&camera.getWorldDirection(facing).x<-.30;
     const animateOutside=outside||windowVisible||envState.weather==='rain'||envState.weather==='snow';
-    const candleLit=!!candle?.getState().lit;
-    const fps=overlayMode==='dialog'?5:moving?(quality==='ultra'?36:quality==='high'?45:60):
-      animateOutside?(quality==='low'?17:20):candleLit?14:enabled?6:6;
-    const interval=1000/fps;
-    if(t-lastPaint<interval-1)return;
-    if(!moving&&!dirty&&((overlayMode==='dialog')||(!animateOutside&&!candleLit))&&t-lastPaint<245)return;
+    // Quality chooses pixels, sampling and lighting, not response latency.
+    // Idle work stays budgeted without holding the first turn behind an idle deadline.
+    const active=moving&&overlayMode!=='dialog';
+    if(!active&&previousMotion){previousMotion=false;scaleGovernor.reset();}
+    const fps=overlayMode==='dialog'?(dirty?5:4):active?MOTION_HZ:
+      animateOutside?(quality==='low'?17:20):candleLit?14:dirty?6:4;
+    if(!paintClock.due(t,fps))return;
     if(renderer.shadowMap.enabled&&envShadowAt&&t>=envShadowAt){envShadowAt=0;updateShadowFocus(true);}
     if(shadowDue&&t>shadowDue){if(sun.castShadow){renderer.shadowMap.needsUpdate=true;sun.shadow.needsUpdate=true;}shadowDue=0;}
     const previous=lastPaint;const frameDt=clamp((t-previous||16)/1000,0,.225);lastPaint=t;dirty=false;
@@ -1104,32 +1157,37 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
     if(startedQuery){try{gl.endQuery(gpuExt.TIME_ELAPSED_EXT);}catch{}}
     frames++;statsPaints++;const submit=performance.now()-start;
     if(frames<=8)warmupSubmitMax=Math.max(warmupSubmitMax,submit);else statsPaintMs=statsPaintMs?statsPaintMs*.84+submit*.16:submit;
-    const paintGap=previous?t-previous:interval;
-    if(moving){statsMotionPaints++;statsInterval=statsInterval?statsInterval*.85+paintGap*.15:paintGap;}
-    if(frames===40)textureFidelity(true);
-    // Actual sustained frame time (including huge stalls) controls pixel budget.
-    // Resolution changes happen at most once per second; never rebuild every input event.
-    if(adaptive&&moving&&frames>5){
-      const recentGpu=gpuSampleAt&&performance.now()-gpuSampleAt<1500?statsGpuMs:0;const overloaded=paintGap>43||submit>25||recentGpu>31;
-      if(overloaded){bad++;stable=0;}else if(paintGap<24&&submit<13&&(!recentGpu||recentGpu<16)){stable++;bad=Math.max(0,bad-1);}
-      const min=quality==='low'?.60:quality==='auto'?.57:quality==='high'?.60:.68;
-      if(quality==='auto'&&floatRT&&!balancedDirect&&autoScale<=min+.08&&bad>=5&&t-lastAdaptAt>1300){
-        balancedDirect=true;floatRT.dispose();floatRT=null;testedSample=-1;actualSampleKey='';lastAdaptAt=t;bad=stable=0;wake(200);signal('display',getDiagnostics());
-      }else if((bad>=4||paintGap>165)&&t-lastAdaptAt>1100&&autoScale>min+.03){
-        autoScale=Math.max(min,autoScale*(paintGap>80?.82:.89));lastAdaptAt=t;bad=stable=0;syncSize();
-      }else if(stable>210&&t-lastAdaptAt>3500&&autoScale<.98){
-        autoScale=Math.min(1,autoScale+.06);lastAdaptAt=t;bad=stable=0;syncSize();
+    // The first frame after idle/visibility changes is latency, not a motion
+    // sample. Resize only on sustained pressure and slowly recover headroom.
+    if(active){
+      statsMotionPaints++;
+      if(previousMotion&&previous){
+        const gap=t-previous;
+        statsInterval=statsInterval?statsInterval*.85+gap*.15:gap;
+        if(adaptive&&frames>5){
+          const gpu=gpuSampleAt&&t-gpuSampleAt<1200?statsGpuMs:0;
+          const min=quality==='low'?.60:quality==='auto'?.57:quality==='high'?.60:.68;
+          const action=scaleGovernor.observe(t,gap,submit,gpu,autoScale,min,
+            quality==='auto'&&floatRT&&!bridge&&!balancedDirect);
+          if(action==='direct'){
+            balancedDirect=true;floatRT.dispose();floatRT=null;testedSample=-1;actualSampleKey='';
+            wake(200);signal('display',getDiagnostics());
+          }else if(action!==null){
+            autoScale=action;syncSize();
+          }
+        }
       }
     }
+    previousMotion=active;
     renderer.userData.fxFrameStats={submitMs:statsPaintMs,gpuMs:statsGpuMs,motionIntervalMs:statsInterval,pixelScale:autoScale};
   }
 
   const resizeObserver=new ResizeObserver(syncSize);resizeObserver.observe(parent);
   candle=createCandle(scene,camera,renderer,{
     canGround:(x,z,y)=>Number.isFinite(worldNav.heightAt(x,z)),
-    heightAt:(x,z)=>worldNav.heightAt(x,z),onChange:state=>{renderer.shadowMap.enabled=quality!=='low';signal('candle',state);wake(240,true);}
+    heightAt:(x,z)=>worldNav.heightAt(x,z),onChange:state=>{candleLit=state.lit;renderer.shadowMap.enabled=quality!=='low';signal('candle',state);wake(240,true);}
   });
-  candle.setQuality(quality,coarse);candle.setOccluders(obstacles);
+  candle.setQuality(quality,coarse);candle.setOccluders(obstacles);candleLit=!!candle.getState().lit;
   skySystem=createSkyEnvironment(renderer,scene,{enableProbes:true,onReady:()=>{reflectRevision++;updateReflection(true);wake(200,false);}});
   skySystem.setQuality(quality);lightBudget.setQuality(quality);lightBudget.refresh();
   syncSize();setEnvironment(envState);
@@ -1157,7 +1215,7 @@ export function createEngine({container,onInteract,onPick,onStatus,colliders=[],
   }
   function start(callback){
     if(typeof callback==='function')onFrame=callback;
-    if(running||disposed)return;running=true;if(!prepared){lightBudget.refresh();lightBudget.setQuality(quality);lightBudget.update(camera,zoneAt,true);textureFidelity(true);}lastTime=lastPaint=0;wake(750,true);frameId=requestAnimationFrame(loop);setupHDR();
+    if(running||disposed)return;running=true;if(!prepared){lightBudget.refresh();lightBudget.setQuality(quality);lightBudget.update(camera,zoneAt,true);textureFidelity(true);}resetClocks();wake(750,true);frameId=requestAnimationFrame(loop);setupHDR();
   }
   function stop(){running=false;cancelAnimationFrame(frameId);clearInputs();}
   function setHDR(v='auto'){hdrOpt=v==='off'?'off':'auto';return setupHDR();}

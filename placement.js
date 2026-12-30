@@ -51,23 +51,20 @@ export function createPlacement({scene,engine,books,tea,arts,notify=()=>{},onIns
  if(!scene||!engine?.camera)throw Error('放置系统需要场景与视点');
  const cam=engine.camera,canvas=engine.renderer?.domElement||document.querySelector('#stage canvas');
  const surfaceList=[...STUDY_SURFACES.map(s=>({...s})),...surfaces.map(normalizeSurface).filter(Boolean)],teaItems=tea?.getPlacementItems?.()||[],teaBy=new Map(teaItems.map(t=>[t.id,t])),tray=teaBy.get('tea-tray');
- const originals=new Map();scene.updateMatrixWorld(true);
- for(const t of teaItems){const o=t.object;originals.set(t.id,{parent:o.parent,p:o.position.clone(),q:o.quaternion.clone(),s:o.scale.clone()})}
  const saved=store.get();
  // Restore parent-relative tray contents first, and independent objects in world metres.
  for(const t of [...teaItems].sort((a,b)=>Number(!!b.container)-Number(!!a.container))){const p=saved[t.id];if(!p||!validXYZ(p.position)||!validQ(p.quaternion))continue;const o=t.object,container=p.parent==='tray'&&t!==tray&&tray?.object;
   (container||scene).add(o);o.position.fromArray(p.position);o.quaternion.fromArray(p.quaternion).normalize();o.scale.setScalar(1)}
- scene.updateMatrixWorld(true);
  const stockBoxes=[],instMat=new THREE.Matrix4();
  // Decorative stock is static, but real title covers remain separate movables.
- for(const m of books?.group?.children||[]){if(!m.isInstancedMesh)continue;m.updateMatrixWorld(true);m.geometry.computeBoundingBox();for(let i=0;i<m.count;i++){m.getMatrixAt(i,instMat);const b=m.geometry.boundingBox.clone().applyMatrix4(instMat).applyMatrix4(m.matrixWorld);if(trimBox(b))stockBoxes.push(b)}}
+ for(const m of books?.group?.children||[]){if(!m.isInstancedMesh)continue;m.updateWorldMatrix(true,false);m.geometry.computeBoundingBox();for(let i=0;i<m.count;i++){m.getMatrixAt(i,instMat);const b=m.geometry.boundingBox.clone().applyMatrix4(instMat).applyMatrix4(m.matrixWorld);if(trimBox(b))stockBoxes.push(b)}}
  const ghost=new THREE.Group();ghost.name='物品落点 · 临时';ghost.visible=false;ghost.userData.ignorePick=true;scene.add(ghost);
  const faceM=new THREE.MeshBasicMaterial({color:0xdccd9d,transparent:true,opacity:.19,depthWrite:false,side:THREE.DoubleSide});
  const edgeM=new THREE.LineBasicMaterial({color:0xf0d9a1,transparent:true,opacity:.83,depthWrite:false});const face=new THREE.Mesh(new THREE.PlaneGeometry(1,1),faceM);face.rotation.x=-Math.PI/2;face.userData.ignorePick=true;face.userData.pickThrough=true;
  const edge=new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.5,.0008,-.5),new THREE.Vector3(.5,.0008,-.5),new THREE.Vector3(.5,.0008,.5),new THREE.Vector3(-.5,.0008,.5)]),edgeM);ghost.add(face,edge);
  const hud=document.createElement('aside');hud.className='fxp-held';hud.hidden=true;hud.setAttribute('aria-label','当前拿取器物');hud.innerHTML='<div><b class="fxp-name"></b><small class="fxp-hint">点选空处放下</small></div><button data-placement="inspect">赏鉴</button><button data-placement="rotate" aria-label="转向四十五度">转向</button><button data-placement="cancel">放回</button>';document.body.append(hud);
  const bbar=document.querySelector('.fxb-bar'),bookRotate=document.createElement('button');bookRotate.type='button';bookRotate.className='fxp-bookrotate';bookRotate.dataset.placement='rotate';bookRotate.setAttribute('aria-label','书本转向四十五度');bookRotate.textContent='转向';bookRotate.hidden=true;bbar?.append(bookRotate);
- let held=null,target=null,pointer=null,lastAim=0,lastBookSync=0,lastHud='',lastCamera=new THREE.Vector3(Infinity,0,0),lastRotation=new THREE.Quaternion(),disposed=false;
+ let held=null,target=null,pointer=null,lastAim=0,lastHud='',lastCamera=new THREE.Vector3(Infinity,0,0),lastRotation=new THREE.Quaternion(),disposed=false;
  const ray=new THREE.Raycaster(),ndc=new THREE.Vector2(),plane=new THREE.Plane(UP,0),hitP=new THREE.Vector3(),aimLocal=new THREE.Vector3(),holdPos=new THREE.Vector3(),holdQ=new THREE.Quaternion(),pickMesh=[];
  // V4: a finite, local occlusion ray. Never raycast all 80k plant instances when placing
  // a book on an interior table. Bounding tests are conservative; exact mesh triangles
@@ -75,8 +72,11 @@ export function createPlacement({scene,engine,books,tea,arts,notify=()=>{},onIns
  const occCache=new Map(),instCache=new WeakMap(),rayHits=[],instanceHits=[];
  const localInv=new THREE.Matrix4(),instanceMat=new THREE.Matrix4(),probeMesh=new THREE.Mesh();
  const segEnd=new THREE.Vector3(),segA=new THREE.Vector3(),segB=new THREE.Vector3(),aabbHit=new THREE.Vector3();
+ // Keep the working set local to the hand. The halo covers every legal
+ // 5 m placement ray until the camera has translated more than 1.5 m.
+ const searchBall=new THREE.Sphere(new THREE.Vector3(),6.6),worldSphere=new THREE.Sphere();
  let occList=[],lastOccBuild=-Infinity,lastSceneChildren=-1;
- const diagnostics={cacheBuilds:0,scannedMeshes:0,checks:0,ordinaryCandidates:0,instanceCandidates:0,instancesBroadphase:0,rayMs:0,lastOrdinary:0,lastInstances:0,lastScanned:0};
+ const diagnostics={rangeRejects:0,rangeCandidates:0,cacheBuilds:0,scannedMeshes:0,checks:0,ordinaryCandidates:0,instanceCandidates:0,instancesBroadphase:0,rayMs:0,lastOrdinary:0,lastInstances:0,lastScanned:0};
  function visibleNow(o){let q=o;for(;q&&q!==scene;q=q.parent)if(!q.visible)return false;return q===scene;}
  function opaqueNow(o){if(!o?.isMesh||o===face||o.userData.ignorePick||o.userData.pickThrough||!visibleNow(o))return false;if(held?.type==='tea'&&ancestor(o,held.item.object))return false;const m=o.material;return !(Array.isArray(m)?m.every(v=>v.transparent):m?.transparent)}
  function instanceBounds(o){
@@ -110,7 +110,8 @@ export function createPlacement({scene,engine,books,tea,arts,notify=()=>{},onIns
    }return true;
  }
  function refreshOccluders(now,force=false){
-   if(!force&&now-lastOccBuild<1200&&scene.children.length===lastSceneChildren)return;
+   if(!force&&now-lastOccBuild<1200&&scene.children.length===lastSceneChildren&&searchBall.center.distanceToSquared(ray.ray.origin)<2.25)return;
+   searchBall.center.copy(ray.ray.origin);
    lastOccBuild=now;lastSceneChildren=scene.children.length;const next=[];
    scene.traverseVisible(o=>{
      if(!o.isMesh||o===face||o.userData.pickThrough)return;
@@ -119,11 +120,19 @@ export function createPlacement({scene,engine,books,tea,arts,notify=()=>{},onIns
      // No full-scene forced updateMatrixWorld: update the object's path only while
      // building the low-frequency cache. Renderer handles geometry in normal frames.
      if(force)o.updateWorldMatrix?.(true,false);
-     if(updateOccBound(r))next.push(r);
+     // These outdoor batches explicitly store the full-instance bounding
+     // sphere. Reject the whole distant grove before materialising per-leaf
+     // spheres; the currently selected quality may show only a subset.
+     if(o.isInstancedMesh&&o.userData.fullCount&&o.boundingSphere){
+       worldSphere.copy(o.boundingSphere).applyMatrix4(o.matrixWorld);
+       if(!searchBall.intersectsSphere(worldSphere)){diagnostics.rangeRejects++;return;}
+     }
+     if(updateOccBound(r)&&r.box.intersectsSphere(searchBall))next.push(r);
+     else diagnostics.rangeRejects++;
    });
    // Drop references to removed crop batches; meshes reused elsewhere remain cached.
    if(occCache.size>next.length*1.6+24){const live=new Set(next.map(r=>r.o));for(const o of occCache.keys())if(!live.has(o))occCache.delete(o);}
-   occList=next;diagnostics.cacheBuilds++;diagnostics.scannedMeshes+=next.length;diagnostics.lastScanned=next.length;
+   occList=next;diagnostics.rangeCandidates+=next.length;diagnostics.cacheBuilds++;diagnostics.scannedMeshes+=next.length;diagnostics.lastScanned=next.length;
  }
  function segmentHitsBox(box,far2){if(box.containsPoint(ray.ray.origin))return true;const p=ray.ray.intersectBox(box,aabbHit);return !!p&&p.distanceToSquared(ray.ray.origin)<=far2;}
  function exactInstances(r,maxDist){
@@ -142,7 +151,7 @@ export function createPlacement({scene,engine,books,tea,arts,notify=()=>{},onIns
  }
 
  function wake(shadow=false){engine.invalidate?.(shadow)}
- function persistTea(){scene.updateMatrixWorld(true);const d={};for(const t of teaItems){const o=t.object;if(held?.type==='tea'&&t.id===held.id)continue;
+ function persistTea(){const d={};for(const t of teaItems){const o=t.object;if(held?.type==='tea'&&t.id===held.id)continue;
    if(t!==tray&&o.parent===tray?.object)d[t.id]={parent:'tray',position:o.position.toArray(),quaternion:o.quaternion.toArray()};
    else d[t.id]={parent:'world',position:o.getWorldPosition(new THREE.Vector3()).toArray(),quaternion:o.getWorldQuaternion(new THREE.Quaternion()).toArray()}}store.set(d)}
  function ignored(root,value,record=[]){root.traverse(o=>{if(!o.isMesh)return;if(value){record.push([o,o.userData.ignorePick]);o.userData.ignorePick=true}});return record}
@@ -201,7 +210,7 @@ export function createPlacement({scene,engine,books,tea,arts,notify=()=>{},onIns
     const o=r.o;if(!opaqueNow(o))continue;
     // Movable props can change while the broader cache is warm. Refit only their
     // bounding boxes; static world and large instance clouds need no recompute.
-    if(r.inst&&(r.inst.version!==o.instanceMatrix.version||r.inst.count!==o.count))updateOccBound(r);
+    if(r.inst&&(r.inst.version!==o.instanceMatrix.version||r.inst.count!==o.count||r.inst.geometry!==o.geometry))updateOccBound(r);
     if(!segmentHitsBox(r.box,far2))continue;
     if(r.inst)instances+=exactInstances(r,far);
     else if(o.layers.test(ray.layers))pickMesh.push(o);
@@ -229,7 +238,7 @@ export function createPlacement({scene,engine,books,tea,arts,notify=()=>{},onIns
  }
  function drop(r){if(!held||!r?.valid)return false;const h=held;
   if(h.type==='book'){const ok=books.placeAt?.({x:r.x,y:r.y,z:r.z,yaw:r.yaw,surface:r.surface,label:r.label,closed:r.closed});if(!ok)return false;if(held===h)clear()}
-  else{const o=h.item.object;restoreIgnored(h.flags);scene.attach(o);o.position.set(r.x,r.y+.001,r.z);o.quaternion.setFromAxisAngle(UP,r.yaw);o.scale.setScalar(1);scene.updateMatrixWorld(true);if(r.s.container&&r.s.container!==o)r.s.container.attach(o);clear();persistTea()}
+  else{const o=h.item.object;restoreIgnored(h.flags);scene.attach(o);o.position.set(r.x,r.y+.001,r.z);o.quaternion.setFromAxisAngle(UP,r.yaw);o.scale.setScalar(1);o.updateWorldMatrix(true,false);if(r.s.container&&r.s.container!==o)r.s.container.attach(o);clear();persistTea()}
   notify('已放在'+r.label+'。');wake(true);return true
  }
  function tap(x,y){syncBook();if(!held)return false;if(books.isReading?.()||engine.getInputEnabled?.()===false)return true;
@@ -242,7 +251,7 @@ export function createPlacement({scene,engine,books,tea,arts,notify=()=>{},onIns
   if(meta.type==='tea'&&teaBy.has(meta.id)){if(hit?.distance>4.5){notify('请走近茶具再取。');return true}return beginTea(meta.id)}return false
  }
  function rotate(){if(!held)return false;held.yaw=rad(held.yaw+Math.PI/4);if(pointer||target){preview(find(pointer?.x,pointer?.y,true))}wake();return true}
- function update(dt=0,camera=cam){if(disposed)return;const syncNow=performance.now();if(syncNow-lastBookSync>350){lastBookSync=syncNow;syncBook()}if(!held)return;
+ function update(dt=0,camera=cam){if(disposed||!held)return; // Reader events synchronously maintain held state.
   const modal=books?.isReading?.()||engine.getInputEnabled?.()===false;
   if(held.type==='tea'){const t=held.item,large=t.container;camera.updateMatrixWorld(true);aimLocal.set(large?.15:.19,large?-.34:-.19,large?-.88:-.57);camera.localToWorld(aimLocal);holdPos.copy(aimLocal);const o=t.object,damp=1-Math.exp(-Math.max(.01,Math.min(.12,dt||.016))*13);o.position.lerp(holdPos,damp);holdQ.setFromAxisAngle(UP,held.yaw);o.quaternion.slerp(holdQ,damp)}
   if(modal){ghost.visible=false;return}
